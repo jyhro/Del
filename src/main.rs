@@ -15,25 +15,23 @@ use permanent::PermanentDeleter;
 use rich_rust::prelude::*;
 use trash::TrashManager;
 
+fn env_path(name: &str, error: &str) -> PathBuf {
+    env::var_os(name).map(PathBuf::from).expect(error)
+}
+
 #[cfg(target_os = "windows")]
 fn get_trash_and_history() -> (PathBuf, PathBuf) {
-    let userprofile = env::var("USERPROFILE").expect("No se pudo obtener USERPROFILE");
-    let trash = PathBuf::from(format!("{}\\AppData\\Local\\Temp\\Trash", userprofile));
-    let history = PathBuf::from(format!("{}\\AppData\\Local\\del_history", userprofile));
+    let local = env_path("USERPROFILE", "No se pudo obtener USERPROFILE")
+        .join("AppData")
+        .join("Local");
+    let trash = local.join("Temp").join("Trash");
+    let history = local.join("del_history");
     (trash, history)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(not(target_os = "windows"))]
 fn get_trash_and_history() -> (PathBuf, PathBuf) {
-    let home = dirs::home_dir().expect("No se pudo obtener el directorio home");
-    let trash = home.join(".Trash");
-    let history = home.join(".del_history");
-    (trash, history)
-}
-
-#[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-fn get_trash_and_history() -> (PathBuf, PathBuf) {
-    let home = dirs::home_dir().expect("No se pudo obtener el directorio home");
+    let home = env_path("HOME", "No se pudo obtener el directorio home");
     let trash = home.join(".local/share/Trash");
     let history = home.join(".local/share/del_history");
     (trash, history)
@@ -54,19 +52,34 @@ fn main() {
         Command::Help => {}
         Command::Version => output::show_version(&console),
 
-        Command::ShowHistory { dry_run } => {
+        Command::ShowHistory { dry_run, filter } => {
             if !history_file.exists() {
                 output::show_no_history(&console);
                 return;
             }
             let mgr = make_mgr(trash_dir, history_file);
-            let result = if dry_run {
+            let result = if filter.is_active() {
+                if dry_run {
+                    mgr.preview_history_filtered(&filter)
+                } else {
+                    mgr.list_history_filtered(&filter)
+                }
+            } else if dry_run {
                 mgr.preview_history()
+                    .map(|(entries, pruned)| domain::HistoryList::unfiltered(entries, pruned))
             } else {
                 mgr.list_history()
+                    .map(|(entries, pruned)| domain::HistoryList::unfiltered(entries, pruned))
             };
             match result {
-                Ok((entries, pruned)) => output::show_history(&console, &entries, pruned, dry_run),
+                Ok(list) => {
+                    if filter.is_active() && list.entries.is_empty() && list.total_count > 0 {
+                        output::show_no_history_matches(&console);
+                        output::show_history_pruned_warning(&console, list.pruned, dry_run);
+                    } else {
+                        output::show_history(&console, &list.entries, list.pruned, dry_run);
+                    }
+                }
                 Err(e) => output::error(&console, e.to_string()),
             }
         }
@@ -93,8 +106,8 @@ fn main() {
                 output::show_force_confirmation_skipped(&console);
                 Ok(true)
             } else {
-                output::show_clear_history_warning();
-                output::confirm()
+                output::show_clear_history_warning(&console);
+                output::confirm(&console)
             };
             match confirmed {
                 Ok(true) => {
@@ -199,7 +212,11 @@ fn main() {
                             Err(e) => {
                                 output::error(
                                     &console,
-                                    format!("Error al simular trash '{}': {}", path.display(), e),
+                                    format!(
+                                        "Error al simular envío a la papelera '{}': {}",
+                                        path.display(),
+                                        e
+                                    ),
                                 );
                                 summary.record_fail();
                                 continue;
@@ -218,8 +235,8 @@ fn main() {
                         output::show_force_confirmation_skipped(&console);
                         Ok(true)
                     } else {
-                        output::show_permanent_warning(path);
-                        output::confirm()
+                        output::show_permanent_warning(&console, path);
+                        output::confirm(&console)
                     };
                     match confirmed {
                         Ok(true) => match permanent_deleter.delete(path) {
@@ -278,7 +295,7 @@ fn main() {
                             }
                             output::error(
                                 &console,
-                                format!("Error al mover a trash '{}': {}", path.display(), e),
+                                format!("Error al mover a la papelera '{}': {}", path.display(), e),
                             );
                             summary.record_fail();
                         }

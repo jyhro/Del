@@ -2,12 +2,6 @@
 
 Gracias por querer contribuir a del.
 
-## Alcance
-
-- del es un binario CLI en Rust (edition 2024).
-- No hay lib.rs ni tests de integración.
-- La UI está en Español; los mensajes y prompts deben mantenerse en Español.
-
 ## Requisitos
 
 - Rust estable instalado.
@@ -46,7 +40,7 @@ src/
 
 - Abrir un PR por cambio lógico.
 - Incluir una descripción corta y clara.
-- Agregar o actualizar tests si corresponde.
+- Agregar o actualizar tests solo si corresponde.
 - Evitar formateos masivos innecesarios.
 
 ## Reporte de bugs

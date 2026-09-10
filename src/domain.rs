@@ -3,6 +3,7 @@
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Entrada persistida del historial de eliminaciones.
 #[derive(Clone, Debug)]
@@ -12,6 +13,105 @@ pub struct HistoryEntry {
     pub trash_path: String,
     pub timestamp: String,
     pub size: u64,
+}
+
+impl HistoryEntry {
+    pub fn from_record(line: &str) -> Option<Self> {
+        let parts: Vec<&str> = line.split('|').collect();
+        if parts.len() != 5 {
+            return None;
+        }
+
+        Some(HistoryEntry {
+            original_path: parts[0].to_string(),
+            file_name: parts[1].to_string(),
+            trash_path: parts[2].to_string(),
+            timestamp: parts[3].to_string(),
+            size: parts[4].parse().unwrap_or(0),
+        })
+    }
+
+    pub fn to_record(&self) -> String {
+        format!(
+            "{}|{}|{}|{}|{}",
+            self.original_path, self.file_name, self.trash_path, self.timestamp, self.size
+        )
+    }
+}
+
+/// Filtros para listar y buscar en el historial.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HistoryFilter {
+    pub date: Option<String>,
+    pub name: Option<String>,
+    pub extension: Option<String>,
+    pub min_size: Option<u64>,
+    pub max_size: Option<u64>,
+}
+
+impl HistoryFilter {
+    pub fn is_active(&self) -> bool {
+        self.date.is_some()
+            || self.name.is_some()
+            || self.extension.is_some()
+            || self.min_size.is_some()
+            || self.max_size.is_some()
+    }
+
+    pub fn matches(&self, entry: &HistoryEntry) -> bool {
+        if let Some(date) = &self.date
+            && !entry.timestamp.starts_with(date)
+        {
+            return false;
+        }
+
+        if let Some(name) = &self.name {
+            let needle = name.to_lowercase();
+            let file_name = entry.file_name.to_lowercase();
+            let original_path = entry.original_path.to_lowercase();
+            if !file_name.contains(&needle) && !original_path.contains(&needle) {
+                return false;
+            }
+        }
+
+        if let Some(extension) = &self.extension
+            && !entry_matches_extension(entry, extension)
+        {
+            return false;
+        }
+
+        if let Some(min_size) = self.min_size
+            && entry.size < min_size
+        {
+            return false;
+        }
+
+        if let Some(max_size) = self.max_size
+            && entry.size > max_size
+        {
+            return false;
+        }
+
+        true
+    }
+}
+
+/// Resultado de listar historial, incluyendo informacion de filtros.
+pub struct HistoryList {
+    pub entries: Vec<HistoryEntry>,
+    pub pruned: usize,
+    pub total_count: usize,
+}
+
+impl HistoryList {
+    pub fn unfiltered(entries: Vec<HistoryEntry>, pruned: usize) -> Self {
+        let total_count = entries.len();
+        HistoryList {
+            entries,
+            pruned,
+            total_count,
+        }
+    }
 }
 
 /// Errores de negocio y de IO expuestos por el dominio.
@@ -51,6 +151,18 @@ impl From<io::Error> for Error {
 }
 
 impl std::error::Error for Error {}
+
+fn entry_matches_extension(entry: &HistoryEntry, extension: &str) -> bool {
+    let expected = extension.trim_start_matches('.').to_lowercase();
+    let candidates = [&entry.file_name, &entry.original_path];
+
+    candidates.iter().any(|path| {
+        Path::new(path)
+            .extension()
+            .map(|ext| ext.to_string_lossy().to_lowercase() == expected)
+            .unwrap_or(false)
+    })
+}
 
 /// Capacidad de eliminar un archivo o carpeta.
 pub trait Delete {
@@ -174,6 +286,45 @@ pub fn format_size(size: u64) -> String {
     }
 }
 
+/// Devuelve un timestamp UTC compacto compatible con los filtros YYYYMMDD.
+pub fn current_timestamp() -> String {
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+
+    format_unix_timestamp(seconds)
+}
+
+fn format_unix_timestamp(seconds: u64) -> String {
+    let days = (seconds / 86_400) as i64;
+    let seconds_of_day = seconds % 86_400;
+    let (year, month, day) = civil_from_days(days);
+    let hour = seconds_of_day / 3_600;
+    let minute = (seconds_of_day % 3_600) / 60;
+    let second = seconds_of_day % 60;
+
+    format!("{year:04}{month:02}{day:02}_{hour:02}{minute:02}{second:02}")
+}
+
+fn civil_from_days(days_since_unix_epoch: i64) -> (i32, u32, u32) {
+    let z = days_since_unix_epoch + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u32;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let mut year = yoe as i32 + era as i32 * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+
+    if month <= 2 {
+        year += 1;
+    }
+
+    (year, month, day)
+}
+
 /// Cuenta cuantas entradas del historial ya no existen en trash.
 pub fn prune_stale_entries(entries: &[HistoryEntry]) -> usize {
     let before = entries.len();
@@ -187,6 +338,16 @@ pub fn prune_stale_entries(entries: &[HistoryEntry]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sample_history_entry() -> HistoryEntry {
+        HistoryEntry {
+            original_path: "/home/user/report.TXT".to_string(),
+            file_name: "report.TXT".to_string(),
+            trash_path: "/home/user/.local/share/Trash/report.TXT_20260523_143022".to_string(),
+            timestamp: "20260523_143022".to_string(),
+            size: 1_500,
+        }
+    }
 
     #[test]
     fn test_format_size_bytes() {
@@ -213,6 +374,17 @@ mod tests {
     fn test_format_size_gb() {
         assert_eq!(format_size(1_000_000_000), "1.0 GB");
         assert_eq!(format_size(3_700_000_000), "3.7 GB");
+    }
+
+    #[test]
+    fn test_format_unix_timestamp_epoch() {
+        assert_eq!(format_unix_timestamp(0), "19700101_000000");
+    }
+
+    #[test]
+    fn test_format_unix_timestamp_known_date() {
+        assert_eq!(format_unix_timestamp(946_684_799), "19991231_235959");
+        assert_eq!(format_unix_timestamp(946_684_800), "20000101_000000");
     }
 
     #[test]
@@ -267,6 +439,78 @@ mod tests {
     }
 
     #[test]
+    fn test_history_filter_empty_matches_all() {
+        let filter = HistoryFilter::default();
+        assert!(filter.matches(&sample_history_entry()));
+        assert!(!filter.is_active());
+    }
+
+    #[test]
+    fn test_history_filter_matches_date() {
+        let entry = sample_history_entry();
+        let filter = HistoryFilter {
+            date: Some("20260523".to_string()),
+            ..HistoryFilter::default()
+        };
+        assert!(filter.matches(&entry));
+
+        let filter = HistoryFilter {
+            date: Some("20260524".to_string()),
+            ..HistoryFilter::default()
+        };
+        assert!(!filter.matches(&entry));
+    }
+
+    #[test]
+    fn test_history_filter_matches_name_case_insensitive() {
+        let entry = sample_history_entry();
+        let filter = HistoryFilter {
+            name: Some("REPORT".to_string()),
+            ..HistoryFilter::default()
+        };
+        assert!(filter.matches(&entry));
+
+        let filter = HistoryFilter {
+            name: Some("invoice".to_string()),
+            ..HistoryFilter::default()
+        };
+        assert!(!filter.matches(&entry));
+    }
+
+    #[test]
+    fn test_history_filter_matches_extension_without_dot() {
+        let entry = sample_history_entry();
+        let filter = HistoryFilter {
+            extension: Some("txt".to_string()),
+            ..HistoryFilter::default()
+        };
+        assert!(filter.matches(&entry));
+
+        let filter = HistoryFilter {
+            extension: Some("pdf".to_string()),
+            ..HistoryFilter::default()
+        };
+        assert!(!filter.matches(&entry));
+    }
+
+    #[test]
+    fn test_history_filter_matches_size_range() {
+        let entry = sample_history_entry();
+        let filter = HistoryFilter {
+            min_size: Some(1_000),
+            max_size: Some(2_000),
+            ..HistoryFilter::default()
+        };
+        assert!(filter.matches(&entry));
+
+        let filter = HistoryFilter {
+            min_size: Some(2_000),
+            ..HistoryFilter::default()
+        };
+        assert!(!filter.matches(&entry));
+    }
+
+    #[test]
     fn test_summary_records_dry_run() {
         let mut summary = Summary::new();
         assert!(!summary.has_work());
@@ -287,10 +531,7 @@ mod tests {
             size: 12345,
         };
 
-        let serialized = format!(
-            "{}|{}|{}|{}|{}",
-            entry.original_path, entry.file_name, entry.trash_path, entry.timestamp, entry.size
-        );
+        let serialized = entry.to_record();
 
         let parts: Vec<&str> = serialized.split('|').collect();
         assert_eq!(parts.len(), 5);
@@ -299,13 +540,7 @@ mod tests {
         assert_eq!(parts[3], "20260523_143022");
         assert_eq!(parts[4], "12345");
 
-        let deserialized = HistoryEntry {
-            original_path: parts[0].to_string(),
-            file_name: parts[1].to_string(),
-            trash_path: parts[2].to_string(),
-            timestamp: parts[3].to_string(),
-            size: parts[4].parse().unwrap_or(0),
-        };
+        let deserialized = HistoryEntry::from_record(&serialized).unwrap();
 
         assert_eq!(entry.original_path, deserialized.original_path);
         assert_eq!(entry.file_name, deserialized.file_name);

@@ -3,11 +3,13 @@
 use rand::RngCore;
 use rand::rngs::OsRng;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
-use walkdir::WalkDir;
 
 use crate::domain::{Delete, DeleteOutcome, DeletePreview, Error};
+
+const BUFFER_SIZE: usize = 64 * 1024;
+const RANDOM_OVERWRITE_PASSES: usize = 2;
 
 /// Eliminador permanente de archivos y carpetas.
 pub struct PermanentDeleter;
@@ -27,48 +29,92 @@ impl PermanentDeleter {
 }
 
 /// Aplica XOR con bytes aleatorios al contenido en memoria.
+#[cfg(test)]
 fn encrypt_in_memory(data: &mut [u8]) {
     let mut rng = OsRng;
-    for byte in data.iter_mut() {
-        *byte ^= rng.next_u32() as u8;
+    xor_with_random(data, &mut rng);
+}
+
+#[cfg(test)]
+fn xor_with_random(data: &mut [u8], rng: &mut impl RngCore) {
+    let mut mask = vec![0u8; data.len()];
+    rng.fill_bytes(&mut mask);
+
+    for (byte, random) in data.iter_mut().zip(mask) {
+        *byte ^= random;
     }
+}
+
+fn xor_file_in_place(path: &Path) -> io::Result<()> {
+    let len = fs::symlink_metadata(path)?.len();
+    if len == 0 {
+        return Ok(());
+    }
+
+    let mut file = fs::OpenOptions::new().read(true).write(true).open(path)?;
+    let mut rng = OsRng;
+    let mut buf = vec![0u8; BUFFER_SIZE];
+    let mut mask = vec![0u8; BUFFER_SIZE];
+    let mut offset = 0u64;
+
+    while offset < len {
+        file.seek(SeekFrom::Start(offset))?;
+        let read_len = file.read(&mut buf)?;
+        if read_len == 0 {
+            break;
+        }
+
+        rng.fill_bytes(&mut mask[..read_len]);
+        for (byte, random) in buf[..read_len].iter_mut().zip(&mask[..read_len]) {
+            *byte ^= *random;
+        }
+
+        file.seek(SeekFrom::Start(offset))?;
+        file.write_all(&buf[..read_len])?;
+        offset += read_len as u64;
+    }
+
+    file.sync_all()
 }
 
 /// Sobreescribe el archivo con datos aleatorios varias pasadas.
 fn overwrite_with_random(path: &Path, passes: usize) -> io::Result<()> {
-    let len = fs::metadata(path)?.len() as usize;
+    let len = fs::symlink_metadata(path)?.len();
     if len == 0 {
         return Ok(());
     }
+
     let mut rng = OsRng;
-    let mut buf = vec![0u8; len];
+    let mut file = fs::OpenOptions::new().write(true).open(path)?;
+    let mut buf = vec![0u8; BUFFER_SIZE];
+
     for _ in 0..passes {
-        rng.fill_bytes(&mut buf);
-        let mut file = fs::File::create(path)?;
-        file.write_all(&buf)?;
+        file.seek(SeekFrom::Start(0))?;
+        let mut remaining = len;
+
+        while remaining > 0 {
+            let write_len = remaining.min(buf.len() as u64) as usize;
+            rng.fill_bytes(&mut buf[..write_len]);
+            file.write_all(&buf[..write_len])?;
+            remaining -= write_len as u64;
+        }
+
+        file.set_len(len)?;
         file.sync_all()?;
     }
+
     Ok(())
 }
 
 /// Elimina un archivo con sobreescritura y limpieza final.
 fn secure_delete_file(path: &Path) -> io::Result<()> {
-    let len = fs::metadata(path)?.len() as usize;
+    let len = fs::symlink_metadata(path)?.len();
     if len == 0 {
         return fs::remove_file(path);
     }
 
-    let mut data = fs::read(path)?;
-
-    encrypt_in_memory(&mut data);
-
-    {
-        let mut file = fs::File::create(path)?;
-        file.write_all(&data)?;
-        file.sync_all()?;
-    }
-
-    overwrite_with_random(path, 2)?;
+    xor_file_in_place(path)?;
+    overwrite_with_random(path, RANDOM_OVERWRITE_PASSES)?;
 
     fs::remove_file(path)?;
     Ok(())
@@ -76,27 +122,33 @@ fn secure_delete_file(path: &Path) -> io::Result<()> {
 
 /// Elimina una carpeta borrando sus archivos primero.
 fn secure_delete_dir(path: &Path) -> io::Result<()> {
-    let files: Vec<_> = WalkDir::new(path)
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file())
-        .map(|e| e.path().to_owned())
-        .collect();
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        let child_path = entry.path();
+        let file_type = entry.file_type()?;
 
-    for file_path in &files {
-        secure_delete_file(file_path)?;
+        if file_type.is_dir() {
+            secure_delete_dir(&child_path)?;
+        } else if file_type.is_file() {
+            secure_delete_file(&child_path)?;
+        } else {
+            fs::remove_file(&child_path)?;
+        }
     }
 
-    fs::remove_dir_all(path)?;
+    fs::remove_dir(path)?;
     Ok(())
 }
 
 impl Delete for PermanentDeleter {
     fn delete(&self, path: &Path) -> Result<DeleteOutcome, Error> {
-        let result = if path.is_dir() {
+        let metadata = fs::symlink_metadata(path)?;
+        let result = if metadata.is_dir() {
             secure_delete_dir(path)
-        } else {
+        } else if metadata.is_file() {
             secure_delete_file(path)
+        } else {
+            fs::remove_file(path)
         };
 
         result?;
@@ -166,5 +218,20 @@ mod tests {
         assert!(!file_path.exists(), "empty file should be removed");
 
         fs::remove_dir_all(&dir).unwrap_or(());
+    }
+
+    #[test]
+    fn test_secure_delete_dir_removes_nested_files() {
+        let dir = std::env::temp_dir().join("del_test_secure_delete_dir");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("nested")).unwrap();
+
+        fs::write(dir.join("root.txt"), b"root content").unwrap();
+        fs::write(dir.join("nested").join("child.txt"), b"child content").unwrap();
+
+        secure_delete_dir(&dir).unwrap();
+        assert!(!dir.exists(), "directory should be removed");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

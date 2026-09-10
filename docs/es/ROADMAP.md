@@ -18,19 +18,19 @@
 ## Mejoras y funcionalidades
 
 - [x] Mejoras de UX: mensajes mas claros y consistentes (rich_rust), resumen final con conteo, spinner durante operaciones por lote
-- [ ] Modo seco ("--dry-run") para simular acciones sin tocar archivos
+- [x] Modo seco (`--dry-run`) para simular acciones sin tocar archivos
 - [ ] Lista y busqueda avanzada del historial (filtro por fecha, nombre, extension, tamano)
 - [ ] Restauracion interactiva con selector por indice
-- [ ] Soporte de patrones (glob) y exclusion ("--exclude")
-- [ ] Confirmaciones configurables ("--yes", "--no") y recordatorio de la ultima eleccion
+- [ ] Soporte de patrones (glob) y exclusion (`--exclude`)
+- [ ] Confirmaciones configurables (`--yes`, `--no`) y recordatorio de la ultima eleccion
 - [ ] Integracion con el Trash del sistema en macOS y Linux en lugar de una carpeta propia
 - [ ] Limite automatico de espacio/tamano del trash con politica LRU
 - [ ] Exportar/importar historial (CSV/JSON)
-- [ ] Estadisticas ("del stats"): cantidad de archivos, espacio ahorrado, tendencias por mes
+- [ ] Estadisticas (`del stats`): cantidad de archivos, espacio ahorrado, tendencias por mes
 - [ ] Localizacion multi-idioma (manteniendo Espanol como default)
-- [ ] Logs detallados con niveles ("--verbose", "--quiet") — incluir barra de progreso animada con rich_rust Live + ProgressBar
-- [ ] Soporte de restauracion a carpeta diferente ("--restore-to")
-- [ ] Comando "undo" para revertir la ultima eliminacion
+- [ ] Logs detallados con niveles (`--verbose`, `--quiet`) — incluir barra de progreso animada con rich_rust Live + ProgressBar
+- [ ] Soporte de restauracion a carpeta diferente (`--restore-to`)
+- [ ] Comando `undo` para revertir la ultima eliminacion
 - [ ] Mejoras de seguridad en borrado permanente (mas pasadas, patrones, verificacion opcional)
-- [ ] Hook de confirmacion con "--force" para entornos CI
+- [ ] Hook de confirmacion con `--force` para entornos CI
 - [ ] Tests adicionales de edge cases (paths largos, permisos, links simbolicos)

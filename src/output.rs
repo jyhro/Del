@@ -9,29 +9,36 @@ pub fn show_version(console: &Console) {
     console.print(&format!("[bold]del[/] v{}", env!("CARGO_PKG_VERSION")));
 }
 
-pub fn print_usage() {
-    println!("del - Eliminar archivos/carpetas de forma segura o permanente\n");
-    println!("Uso:");
-    println!("  del [opciones] <archivo/carpeta> [...]");
-    println!("  del -p, --permanent <archivo/carpeta>   Elimina permanentemente");
-    println!("  del -r, --restore [N]                   Restaurar último o por índice");
-    println!("  del --history                           Mostrar historial de eliminaciones");
-    println!("  del --clear-history                     Limpiar historial");
-    println!("  del --dry-run [opciones] <archivo>      Simular sin modificar archivos");
-    println!("\nOpciones:");
-    println!("  -p, --permanent         Elimina permanentemente con confirmación");
-    println!("  -r, --restore [N]       Restaurar archivo/carpeta (último o por índice N)");
-    println!("  --history               Mostrar historial de eliminaciones");
-    println!("  --clear-history         Limpiar historial de eliminaciones");
-    println!("  --dry-run               Simula la acción sin mover, eliminar ni restaurar");
-    println!("  --force                 Omite confirmaciones interactivas");
-    println!("  -v, --version           Muestra la versión");
-    println!("  --help                  Muestra esta ayuda");
+pub fn print_usage(console: &Console) {
+    console.print("[bold]del[/] - Elimina archivos y carpetas de forma segura");
+    console.print("");
+    console.print("[bold]Uso[/]");
+    console.print("  del <archivo/carpeta> ...");
+    console.print("  del --permanent <archivo/carpeta> ...");
+    console.print("  del --restore <N>");
+    console.print("  del --history <filtros>");
+    console.print("  del --clear-history");
+    console.print("");
+    console.print("[bold]Opciones[/]");
+    console.print("  -p, --permanent     Elimina permanentemente con confirmación");
+    console.print("  -r, --restore <N>   Restaura el último elemento o el índice N");
+    console.print("      --history       Muestra el historial de eliminaciones");
+    console.print("      --clear-history Limpia el historial de eliminaciones");
+    console.print("      --dry-run       Simula la acción sin modificar archivos");
+    console.print("      --force         Omite confirmaciones interactivas");
+    console.print("      --date FECHA    Filtra historial por fecha YYYY-MM-DD o YYYYMMDD");
+    console.print("      --name TEXTO    Filtra historial por nombre o ruta");
+    console.print("      --ext EXT       Filtra historial por extensión");
+    console.print("      --min-size TAM  Filtra historial por tamaño mínimo, ej. 10KB");
+    console.print("      --max-size TAM  Filtra historial por tamaño máximo, ej. 2MB");
+    console.print("      --size TAM      Filtra historial por tamaño exacto");
+    console.print("  -v, --version       Muestra la versión");
+    console.print("  -h, --help          Muestra esta ayuda");
 }
 
 pub fn show_delete(console: &Console, dest: &Path) {
     console.print(&format!(
-        "[bold green]✓[/] Movido a trash: {}",
+        "[bold green]✓[/] Movido a la papelera: {}",
         dest.display()
     ));
 }
@@ -52,7 +59,7 @@ pub fn show_permanent_delete(console: &Console, path: &Path) {
 
 pub fn show_dry_run_delete(console: &Console, source: &Path, dest: &Path) {
     console.print(&format!(
-        "[bold cyan]Simulación[/] Se movería a trash: {} -> {}",
+        "[bold cyan]Simulación[/] Se movería a la papelera: {} -> {}",
         source.display(),
         dest.display()
     ));
@@ -139,26 +146,36 @@ pub fn show_history(
 
     console.print_renderable(&table);
 
-    if pruned > 0 {
-        if dry_run {
-            warn(
-                console,
-                format!(
-                    "{} entradas obsoletas detectadas (no eliminadas por --dry-run)",
-                    pruned
-                ),
-            );
-        } else {
-            warn(
-                console,
-                format!("{} entradas obsoletas eliminadas del historial", pruned),
-            );
-        }
-    }
+    show_history_pruned_warning(console, pruned, dry_run);
 }
 
 pub fn show_no_history(console: &Console) {
     console.print("[yellow]⚠[/] No hay historial de eliminaciones");
+}
+
+pub fn show_no_history_matches(console: &Console) {
+    console.print("[yellow]⚠[/] No hay entradas que coincidan con los filtros");
+}
+
+pub fn show_history_pruned_warning(console: &Console, pruned: usize, dry_run: bool) {
+    if pruned == 0 {
+        return;
+    }
+
+    if dry_run {
+        warn(
+            console,
+            format!(
+                "{} entradas obsoletas detectadas (no eliminadas por --dry-run)",
+                pruned
+            ),
+        );
+    } else {
+        warn(
+            console,
+            format!("{} entradas obsoletas eliminadas del historial", pruned),
+        );
+    }
 }
 
 pub fn show_history_cleared(console: &Console) {
@@ -174,13 +191,13 @@ pub fn show_summary(console: &Console, summary: &Summary) {
 
     if summary.trash_count > 0 {
         lines.push(format!(
-            "[bold green]✓[/] Movidos a trash: {}",
+            "[bold green]✓[/] Movidos a la papelera: {}",
             summary.trash_count
         ));
     }
     if summary.permanent_count > 0 {
         lines.push(format!(
-            "[bold red]✗[/] Eliminados permanentemente: {}",
+            "[bold green]✓[/] Eliminados permanentemente: {}",
             summary.permanent_count
         ));
     }
@@ -205,7 +222,7 @@ pub fn show_summary(console: &Console, summary: &Summary) {
 
     let content = lines.join("\n");
     let rich_content = markup::render_or_plain(&content);
-    let panel = Panel::from_rich_text(&rich_content, usize::MAX).title("Resumen");
+    let panel = Panel::from_rich_text(&rich_content, usize::MAX).title("Resumen de acciones");
     console.print_renderable(&panel);
 }
 
@@ -213,8 +230,8 @@ pub fn show_no_archives(console: &Console) {
     console.print("[yellow]⚠[/] No hay archivos para restaurar");
 }
 
-pub fn show_permanent_warning(path: impl AsRef<Path>) {
-    println!("⚠️  Advertencia: Esta acción no se puede deshacer");
+pub fn show_permanent_warning(console: &Console, path: impl AsRef<Path>) {
+    warn(console, "Esta acción no se puede deshacer");
     print!(
         "¿Está seguro de que desea eliminar permanentemente '{}'? (s/n): ",
         path.as_ref().display()
@@ -222,8 +239,8 @@ pub fn show_permanent_warning(path: impl AsRef<Path>) {
     let _ = io::stdout().flush();
 }
 
-pub fn show_clear_history_warning() {
-    println!("⚠️  Se eliminará todo el historial de eliminaciones");
+pub fn show_clear_history_warning(console: &Console) {
+    warn(console, "Se eliminará todo el historial de eliminaciones");
     print!("¿Está seguro? (s/n): ");
     let _ = io::stdout().flush();
 }
@@ -232,12 +249,12 @@ pub fn show_force_confirmation_skipped(console: &Console) {
     warn(console, "Confirmación omitida por --force");
 }
 
-pub fn confirm() -> Result<bool, Error> {
+pub fn confirm(console: &Console) -> Result<bool, Error> {
     let mut input = String::new();
     io::stdin().read_line(&mut input)?;
     let confirm = input.trim().eq_ignore_ascii_case("s");
     if !confirm {
-        println!("Cancelado");
+        warn(console, "Operación cancelada");
     }
     Ok(confirm)
 }
@@ -252,18 +269,19 @@ pub fn warn(console: &Console, msg: impl AsRef<str>) {
 
 pub fn unknown_flag_with_suggestion(console: &Console, unknown: &str, suggestion: &str) {
     console.print(&format!(
-        "[bold red]✗[/] Flag desconocido: '{}'. ¿Quizás quiso decir '{}'?",
+        "[bold red]✗[/] Opción desconocida: '{}'. ¿Quizás quiso decir '{}'?",
         unknown, suggestion
     ));
 }
 
 pub fn unknown_flag(console: &Console, flag: &str) {
-    console.print(&format!("[bold red]✗[/] Flag desconocido: '{}'", flag));
+    console.print(&format!("[bold red]✗[/] Opción desconocida: '{}'", flag));
 }
 
 pub struct Spinner {
     frames: [char; 4],
     idx: usize,
+    last_width: usize,
 }
 
 impl Spinner {
@@ -271,18 +289,21 @@ impl Spinner {
         Spinner {
             frames: ['|', '/', '-', '\\'],
             idx: 0,
+            last_width: 0,
         }
     }
 
     pub fn tick(&mut self, current: usize, total: usize, path: &Path) {
         let ch = self.frames[self.idx];
         self.idx = (self.idx + 1) % self.frames.len();
-        eprint!("\r{} [{}/{}] {}", ch, current, total, path.display());
+        let line = format!("{} [{}/{}] {}", ch, current, total, path.display());
+        self.last_width = line.chars().count();
+        eprint!("\r{}", line);
         let _ = io::stderr().flush();
     }
 
     pub fn clear(&self) {
-        eprint!("\r{:w$}\r", "", w = 60);
+        eprint!("\r{:w$}\r", "", w = self.last_width.max(60));
         let _ = io::stderr().flush();
     }
 

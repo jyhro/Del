@@ -51,6 +51,13 @@ List history and metadata:
 del --history
 ```
 
+Search history with composable filters:
+
+```bash
+del --history --name report --ext pdf
+del --history --date 2026-01-31 --min-size 10KB --max-size 2MB
+```
+
 Permanently and securely delete a file (requires confirmation):
 
 ```bash

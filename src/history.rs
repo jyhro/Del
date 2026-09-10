@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::domain::{Error, HistoryEntry, HistoryRepository};
 
@@ -16,6 +16,21 @@ impl FileHistoryRepository {
     pub fn new(history_file: PathBuf) -> Self {
         FileHistoryRepository { history_file }
     }
+}
+
+fn ensure_parent_dir(path: &Path) -> Result<(), Error> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
+    }
+
+    Ok(())
+}
+
+fn write_entry(file: &mut impl Write, entry: &HistoryEntry) -> Result<(), Error> {
+    writeln!(file, "{}", entry.to_record())?;
+    Ok(())
 }
 
 impl HistoryRepository for FileHistoryRepository {
@@ -33,45 +48,26 @@ impl HistoryRepository for FileHistoryRepository {
         let entries: Vec<HistoryEntry> = content
             .lines()
             .filter(|line| !line.is_empty())
-            .filter_map(|line| {
-                let parts: Vec<&str> = line.split('|').collect();
-                if parts.len() < 5 {
-                    return None;
-                }
-                Some(HistoryEntry {
-                    original_path: parts[0].to_string(),
-                    file_name: parts[1].to_string(),
-                    trash_path: parts[2].to_string(),
-                    timestamp: parts[3].to_string(),
-                    size: parts[4].parse().unwrap_or(0),
-                })
-            })
+            .filter_map(HistoryEntry::from_record)
             .collect();
 
         Ok(entries)
     }
 
     fn append(&self, entry: &HistoryEntry) -> Result<(), Error> {
+        ensure_parent_dir(&self.history_file)?;
         let mut file = fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(&self.history_file)?;
-        writeln!(
-            file,
-            "{}|{}|{}|{}|{}",
-            entry.original_path, entry.file_name, entry.trash_path, entry.timestamp, entry.size
-        )?;
-        Ok(())
+        write_entry(&mut file, entry)
     }
 
     fn replace_all(&self, entries: &[HistoryEntry]) -> Result<(), Error> {
+        ensure_parent_dir(&self.history_file)?;
         let mut file = fs::File::create(&self.history_file)?;
         for entry in entries {
-            writeln!(
-                file,
-                "{}|{}|{}|{}|{}",
-                entry.original_path, entry.file_name, entry.trash_path, entry.timestamp, entry.size
-            )?;
+            write_entry(&mut file, entry)?;
         }
         Ok(())
     }

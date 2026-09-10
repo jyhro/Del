@@ -1,14 +1,19 @@
-//! Gestion de mover a trash y restaurar desde historial.
+//! Gestion de mover a la papelera y restaurar desde historial.
 
-use chrono::Local;
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
-use walkdir::WalkDir;
 
 use crate::domain::{
-    Delete, DeleteOutcome, DeletePreview, Error, HistoryEntry, HistoryRepository, Restore,
-    RestoreOutcome, RestorePreview,
+    Delete, DeleteOutcome, DeletePreview, Error, HistoryEntry, HistoryFilter, HistoryList,
+    HistoryRepository, Restore, RestoreOutcome, RestorePreview, current_timestamp,
 };
+
+struct TrashDestination {
+    file_name: OsString,
+    timestamp: String,
+    path: PathBuf,
+}
 
 /// Orquesta el movimiento a trash y el historial asociado.
 pub struct TrashManager {
@@ -17,17 +22,14 @@ pub struct TrashManager {
 }
 
 impl TrashManager {
-    /// Crea un gestor de trash con su repositorio de historial.
+    /// Crea un gestor de papelera con su repositorio de historial.
     pub fn new(trash_dir: PathBuf, history: Box<dyn HistoryRepository>) -> Self {
         TrashManager { trash_dir, history }
     }
 
     /// Lee el historial y elimina entradas obsoletas si es necesario.
-    fn read_history(&self, persist_pruned: bool) -> (Vec<HistoryEntry>, usize) {
-        let entries = match self.history.read_all() {
-            Ok(e) => e,
-            Err(_) => return (Vec::new(), 0),
-        };
+    fn read_history(&self, persist_pruned: bool) -> Result<(Vec<HistoryEntry>, usize), Error> {
+        let entries = self.history.read_all()?;
 
         let pruned = crate::domain::prune_stale_entries(&entries);
 
@@ -37,11 +39,11 @@ impl TrashManager {
                 .filter(|e| Path::new(&e.trash_path).exists())
                 .collect();
             if persist_pruned {
-                let _ = self.history.replace_all(&active);
+                self.history.replace_all(&active)?;
             }
-            (active, pruned)
+            Ok((active, pruned))
         } else {
-            (entries, 0)
+            Ok((entries, 0))
         }
     }
 
@@ -49,13 +51,32 @@ impl TrashManager {
         &self,
         persist_pruned: bool,
     ) -> Result<(Vec<HistoryEntry>, usize), Error> {
-        let (mut entries, pruned) = self.read_history(persist_pruned);
+        let list = self.list_history_with_filter(persist_pruned, &HistoryFilter::default())?;
+        Ok((list.entries, list.pruned))
+    }
+
+    fn list_history_with_filter(
+        &self,
+        persist_pruned: bool,
+        filter: &HistoryFilter,
+    ) -> Result<HistoryList, Error> {
+        let (mut entries, pruned) = self.read_history(persist_pruned)?;
         for entry in &mut entries {
             if entry.size == 0 {
                 entry.size = calculate_item_size(Path::new(&entry.trash_path));
             }
         }
-        Ok((entries, pruned))
+
+        let total_count = entries.len();
+        if filter.is_active() {
+            entries.retain(|entry| filter.matches(entry));
+        }
+
+        Ok(HistoryList {
+            entries,
+            pruned,
+            total_count,
+        })
     }
 
     /// Devuelve historial y cantidad de entradas obsoletas eliminadas.
@@ -63,9 +84,19 @@ impl TrashManager {
         self.list_history_with_pruning(true)
     }
 
+    /// Devuelve historial filtrado y cantidad de entradas obsoletas eliminadas.
+    pub fn list_history_filtered(&self, filter: &HistoryFilter) -> Result<HistoryList, Error> {
+        self.list_history_with_filter(true, filter)
+    }
+
     /// Devuelve historial sin persistir la limpieza de entradas obsoletas.
     pub fn preview_history(&self) -> Result<(Vec<HistoryEntry>, usize), Error> {
         self.list_history_with_pruning(false)
+    }
+
+    /// Devuelve historial filtrado sin persistir la limpieza de entradas obsoletas.
+    pub fn preview_history_filtered(&self, filter: &HistoryFilter) -> Result<HistoryList, Error> {
+        self.list_history_with_filter(false, filter)
     }
 
     /// Vacía el historial si existe.
@@ -85,25 +116,19 @@ impl TrashManager {
         Ok(self.history.read_all()?.len())
     }
 
-    /// Calcula el destino de trash sin crear carpetas ni mover archivos.
+    /// Calcula el destino de papelera sin crear carpetas ni mover archivos.
     pub fn preview_delete(&self, path: &Path) -> Result<DeletePreview, Error> {
-        let file_name = path
-            .file_name()
-            .ok_or_else(|| Error::NoFileName(path.to_path_buf()))?;
-        let timestamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
-        let mut trash_name = file_name.to_os_string();
-        trash_name.push(format!("_{}", timestamp));
-        let trash_path = self.trash_dir.join(&trash_name);
+        let trash = self.build_trash_destination(path)?;
 
         Ok(DeletePreview::Trash {
             source: path.to_path_buf(),
-            dest: trash_path,
+            dest: trash.path,
         })
     }
 
     /// Calcula que entrada se restauraria y su destino sin mover archivos.
     pub fn preview_restore(&self, index: Option<usize>) -> Result<RestorePreview, Error> {
-        let (entries, _) = self.read_history(false);
+        let (entries, _) = self.read_history(false)?;
         if entries.is_empty() {
             return Err(Error::NoHistory);
         }
@@ -119,35 +144,102 @@ impl TrashManager {
         let entry = &entries[index];
         let orig_path = Path::new(&entry.original_path);
         let trash_path = Path::new(&entry.trash_path);
-        let dest = if orig_path.exists() {
-            let name = orig_path
-                .file_name()
-                .ok_or_else(|| Error::NoFileName(orig_path.to_path_buf()))?;
-            orig_path.with_file_name(format!("{}_restaurado", name.to_string_lossy()))
-        } else {
-            orig_path.to_path_buf()
-        };
+        let dest = restore_destination(orig_path)?;
 
         Ok(RestorePreview {
             source: trash_path.to_path_buf(),
             dest,
         })
     }
+
+    fn build_trash_destination(&self, path: &Path) -> Result<TrashDestination, Error> {
+        let file_name = path
+            .file_name()
+            .ok_or_else(|| Error::NoFileName(path.to_path_buf()))?
+            .to_os_string();
+        let timestamp = current_timestamp();
+        let mut counter = 0usize;
+
+        loop {
+            let mut trash_name = file_name.clone();
+            if counter == 0 {
+                trash_name.push(format!("_{}", timestamp));
+            } else {
+                trash_name.push(format!("_{}_{}", timestamp, counter));
+            }
+
+            let trash_path = self.trash_dir.join(&trash_name);
+            if !trash_path.exists() {
+                return Ok(TrashDestination {
+                    file_name,
+                    timestamp,
+                    path: trash_path,
+                });
+            }
+
+            counter += 1;
+        }
+    }
 }
 
 /// Calcula el tamano total de un archivo o carpeta.
 fn calculate_item_size(path: &Path) -> u64 {
-    if path.is_dir() {
-        WalkDir::new(path)
-            .into_iter()
-            .filter_map(|e| e.ok())
-            .filter(|e| e.file_type().is_file())
-            .filter_map(|e| e.metadata().ok())
-            .map(|m| m.len())
-            .sum()
-    } else {
-        path.metadata().map(|m| m.len()).unwrap_or(0)
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(_) => return 0,
+    };
+
+    if metadata.is_file() {
+        return metadata.len();
     }
+
+    if !metadata.is_dir() {
+        return 0;
+    }
+
+    let entries = match fs::read_dir(path) {
+        Ok(entries) => entries,
+        Err(_) => return 0,
+    };
+
+    entries
+        .filter_map(Result::ok)
+        .map(|entry| calculate_item_size(&entry.path()))
+        .sum()
+}
+
+fn restore_destination(original: &Path) -> Result<PathBuf, Error> {
+    if !original.exists() {
+        return Ok(original.to_path_buf());
+    }
+
+    let file_name = original
+        .file_name()
+        .ok_or_else(|| Error::NoFileName(original.to_path_buf()))?;
+    let stem = original
+        .file_stem()
+        .map(|value| value.to_string_lossy())
+        .unwrap_or_else(|| file_name.to_string_lossy());
+    let extension = original.extension().map(|value| value.to_string_lossy());
+
+    for counter in 0usize.. {
+        let suffix = if counter == 0 {
+            "_restaurado".to_string()
+        } else {
+            format!("_restaurado_{}", counter)
+        };
+        let candidate_name = match &extension {
+            Some(ext) => format!("{}{}.{}", stem, suffix, ext),
+            None => format!("{}{}", file_name.to_string_lossy(), suffix),
+        };
+        let candidate = original.with_file_name(candidate_name);
+
+        if !candidate.exists() {
+            return Ok(candidate);
+        }
+    }
+
+    unreachable!("el contador usize siempre produce candidatos");
 }
 
 impl Delete for TrashManager {
@@ -155,35 +247,29 @@ impl Delete for TrashManager {
         if !self.trash_dir.exists() {
             fs::create_dir_all(&self.trash_dir)?;
         }
-        let file_name = path
-            .file_name()
-            .ok_or_else(|| Error::NoFileName(path.to_path_buf()))?;
-        let timestamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
-        let mut trash_name = file_name.to_os_string();
-        trash_name.push(format!("_{}", timestamp));
-        let trash_path = self.trash_dir.join(&trash_name);
+        let trash = self.build_trash_destination(path)?;
         let size = calculate_item_size(path);
 
-        fs::rename(path, &trash_path)?;
+        fs::rename(path, &trash.path)?;
 
         let entry = HistoryEntry {
             original_path: path.display().to_string(),
-            file_name: file_name.to_string_lossy().to_string(),
-            trash_path: trash_path.display().to_string(),
-            timestamp,
+            file_name: trash.file_name.to_string_lossy().to_string(),
+            trash_path: trash.path.display().to_string(),
+            timestamp: trash.timestamp,
             size,
         };
 
         let history_warning = match self.history.append(&entry) {
             Ok(()) => None,
             Err(e) => Some(format!(
-                "Archivo movido a trash, pero no se pudo registrar en el historial: {}",
+                "Archivo movido a la papelera, pero no se pudo registrar en el historial: {}",
                 e
             )),
         };
 
         Ok(DeleteOutcome::Trash {
-            dest: trash_path,
+            dest: trash.path,
             history_warning,
         })
     }
@@ -191,46 +277,47 @@ impl Delete for TrashManager {
 
 impl Restore for TrashManager {
     fn restore(&self) -> Result<RestoreOutcome, Error> {
-        let (entries, _) = self.read_history(true);
+        let (entries, _) = self.read_history(true)?;
         if entries.is_empty() {
             return Err(Error::NoHistory);
         }
-        self.restore_by_index(entries.len() - 1)
+        self.restore_from_entries(entries.len() - 1, entries)
     }
 
     fn restore_by_index(&self, index: usize) -> Result<RestoreOutcome, Error> {
-        let (entries, _) = self.read_history(true);
+        let (entries, _) = self.read_history(true)?;
+        self.restore_from_entries(index, entries)
+    }
+}
+
+impl TrashManager {
+    fn restore_from_entries(
+        &self,
+        index: usize,
+        mut entries: Vec<HistoryEntry>,
+    ) -> Result<RestoreOutcome, Error> {
         if index >= entries.len() {
             return Err(Error::InvalidIndex {
                 given: index + 1,
                 count: entries.len(),
             });
         }
-        let entry = &entries[index];
+        let entry = entries[index].clone();
         let orig_path = Path::new(&entry.original_path);
         let trash_path = Path::new(&entry.trash_path);
 
         if !trash_path.exists() {
-            let mut new_entries = entries.clone();
-            new_entries.remove(index);
-            self.history.replace_all(&new_entries)?;
+            entries.remove(index);
+            self.history.replace_all(&entries)?;
             return Ok(RestoreOutcome::StaleEntryRemoved);
         }
 
-        let dest = if orig_path.exists() {
-            let name = orig_path
-                .file_name()
-                .ok_or_else(|| Error::NoFileName(orig_path.to_path_buf()))?;
-            orig_path.with_file_name(format!("{}_restaurado", name.to_string_lossy()))
-        } else {
-            orig_path.to_path_buf()
-        };
+        let dest = restore_destination(orig_path)?;
 
         fs::rename(trash_path, &dest)?;
 
-        let mut new_entries = entries.clone();
-        new_entries.remove(index);
-        self.history.replace_all(&new_entries)?;
+        entries.remove(index);
+        self.history.replace_all(&entries)?;
 
         Ok(RestoreOutcome::Restored { dest })
     }
@@ -319,6 +406,74 @@ mod tests {
                 .unwrap()
                 .contains("original.txt")
         );
+
+        fs::remove_dir_all(&dir).unwrap_or(());
+    }
+
+    #[test]
+    fn test_list_history_filtered_keeps_total_count() {
+        let dir = temp_dir("filtered_history");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let txt_trash_path = dir.join("report.txt_20260101_120000");
+        let log_trash_path = dir.join("system.log_20260102_120000");
+        let history_path = dir.join("history");
+        fs::write(&txt_trash_path, b"content").unwrap();
+        fs::write(&log_trash_path, b"more content").unwrap();
+
+        let repo = FileHistoryRepository::new(history_path.clone());
+        repo.append(&HistoryEntry {
+            original_path: dir.join("report.txt").display().to_string(),
+            file_name: "report.txt".to_string(),
+            trash_path: txt_trash_path.display().to_string(),
+            timestamp: "20260101_120000".to_string(),
+            size: 7,
+        })
+        .unwrap();
+        repo.append(&HistoryEntry {
+            original_path: dir.join("system.log").display().to_string(),
+            file_name: "system.log".to_string(),
+            trash_path: log_trash_path.display().to_string(),
+            timestamp: "20260102_120000".to_string(),
+            size: 12,
+        })
+        .unwrap();
+
+        let mgr = TrashManager::new(dir.join("trash"), Box::new(repo));
+        let (unfiltered_entries, unfiltered_pruned) = mgr.list_history().unwrap();
+        assert_eq!(unfiltered_entries.len(), 2);
+        assert_eq!(unfiltered_pruned, 0);
+
+        let filter = HistoryFilter {
+            extension: Some("txt".to_string()),
+            ..HistoryFilter::default()
+        };
+        let list = mgr.list_history_filtered(&filter).unwrap();
+
+        assert_eq!(list.total_count, 2);
+        assert_eq!(list.entries.len(), 1);
+        assert_eq!(list.entries[0].file_name, "report.txt");
+
+        fs::remove_dir_all(&dir).unwrap_or(());
+    }
+
+    #[test]
+    fn test_restore_destination_preserves_extension_and_avoids_collision() {
+        let dir = temp_dir("restore_destination_collision");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let original_path = dir.join("report.txt");
+        let first_collision = dir.join("report_restaurado.txt");
+        fs::write(&original_path, b"current").unwrap();
+
+        let first = restore_destination(&original_path).unwrap();
+        assert_eq!(first, first_collision);
+
+        fs::write(&first_collision, b"existing restore").unwrap();
+        let second = restore_destination(&original_path).unwrap();
+        assert_eq!(second, dir.join("report_restaurado_1.txt"));
 
         fs::remove_dir_all(&dir).unwrap_or(());
     }

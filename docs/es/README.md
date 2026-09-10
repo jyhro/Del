@@ -51,6 +51,13 @@ Listar el historial y metadatos:
 del --history
 ```
 
+Buscar en el historial con filtros combinables:
+
+```bash
+del --history --name reporte --ext pdf
+del --history --date 2026-01-31 --min-size 10KB --max-size 2MB
+```
+
 Borrar de forma permanente y segura un archivo (requiere confirmación):
 
 ```bash

@@ -2,12 +2,6 @@
 
 Thanks for contributing to del.
 
-## Scope
-
-- del is a Rust CLI binary (edition 2024).
-- There is no lib.rs and no integration tests.
-- The UI is in Spanish; prompts and messages should remain in Spanish.
-
 ## Requirements
 
 - Stable Rust installed.
