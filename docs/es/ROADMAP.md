@@ -19,7 +19,7 @@
 
 - [x] Mejoras de UX: mensajes mas claros y consistentes (rich_rust), resumen final con conteo, spinner durante operaciones por lote
 - [x] Modo seco (`--dry-run`) para simular acciones sin tocar archivos
-- [ ] Lista y busqueda avanzada del historial (filtro por fecha, nombre, extension, tamano)
+- [x] Lista y busqueda avanzada del historial (filtro por fecha, nombre, extension, tamano)
 - [ ] Restauracion interactiva con selector por indice
 - [ ] Soporte de patrones (glob) y exclusion (`--exclude`)
 - [ ] Confirmaciones configurables (`--yes`, `--no`) y recordatorio de la ultima eleccion

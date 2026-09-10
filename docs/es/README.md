@@ -96,8 +96,7 @@ cargo install del
 
 Valores por plataforma:
 
-- macOS: Papelera `~/.Trash` — Historial `~/.del_history`
-- Unix: Papelera `~/.local/share/Trash` — Historial `~/.local/share/del_history`
+- Unix/macOS: Papelera `~/.local/share/Trash` — Historial `~/.local/share/del_history`
 - Windows: Papelera `%USERPROFILE%\\AppData\\Local\\Temp\\Trash` — Historial `%USERPROFILE%\\AppData\\Local\\del_history`
 
 ### Borrado permanente (`-p`)
@@ -118,7 +117,8 @@ src/
 ├── domain.rs      # Tipos de dominio, errores, contadores Summary
 ├── output.rs      # Salida en terminal y prompts (UI en español)
 ├── cli.rs         # Parseo de argumentos → `Command` enum
-├── trash.rs       # Mover/restaurar + implementación del repositorio de historial
+├── history.rs     # Lectura y escritura del historial
+├── trash.rs       # Mover/restaurar desde la papelera
 └── permanent.rs   # Lógica de sobrescritura segura y eliminación
 ```
 

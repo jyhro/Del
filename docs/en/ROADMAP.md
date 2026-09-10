@@ -19,7 +19,7 @@
 
 - [x] UX improvements: clearer and consistent messages (rich_rust), final summary with counts, spinner during batch operations
 - [x] Dry-run mode (`--dry-run`) to simulate actions without touching files
-- [ ] Advanced history listing and search (filter by date, name, extension, size)
+- [x] Advanced history listing and search (filter by date, name, extension, size)
 - [ ] Interactive restore with selector by index
 - [ ] Pattern (glob) support and exclusions (`--exclude`)
 - [ ] Configurable confirmations (`--yes`, `--no`) and remember last choice

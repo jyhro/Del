@@ -98,8 +98,7 @@ Platform defaults:
 
 | Platform | Trash directory | History file |
 | --- | --- | --- |
-| MacOS | `~/.Trash` | `~/.del_history` |
-| Unix | `~/.local/share/Trash` | `~/.local/share/del_history` |
+| Unix/macOS | `~/.local/share/Trash` | `~/.local/share/del_history` |
 | Windows | `%USERPROFILE%\\AppData\\Local\\Temp\\Trash` | `%USERPROFILE%\\AppData\\Local\\del_history` |
 
 ### Permanent delete (`-p`)
@@ -120,7 +119,8 @@ src/
 ├── domain.rs      # Domain types, errors, Summary counters
 ├── output.rs      # Rich terminal output and prompts (Spanish UI)
 ├── cli.rs         # Argument parsing → `Command` enum
-├── trash.rs       # Move/restore + history repository implementation
+├── history.rs     # History reads and writes
+├── trash.rs       # Move to and restore from trash
 └── permanent.rs   # Secure overwrite + delete logic
 ```
 
