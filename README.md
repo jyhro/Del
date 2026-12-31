@@ -1,27 +1,45 @@
-<p align="center">
-  <img src="docs/banner.svg" alt="del — CLI de borrado seguro con papelera, historial y restauración" width="100%">
-</p>
+<!-- prettier-ignore -->
+<div align="center">
 
-<p align="center">
-  <a href="https://github.com/jyhro/Del/releases/latest"><img src="https://img.shields.io/github/v/release/jyhro/Del?label=release" alt="Último release"></a>
-  <a href="https://github.com/jyhro/Del/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/jyhro/Del/ci.yml?label=CI" alt="Estado de CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="Licencia MIT"></a>
-  <img src="https://img.shields.io/badge/Rust-1.95%20(edition%202024)-orange" alt="Rust 1.95, edition 2024">
-</p>
+<img src="docs/banner.svg" alt="del — CLI de borrado seguro con papelera, historial y restauración" width="100%">
 
 # del
 
-`del` mueve archivos y carpetas a la papelera y anota cada eliminación en un historial, así podés recuperarlos si te equivocás. Si necesitás borrar de verdad, `-p` sobrescribe el contenido antes de eliminar el archivo. Funciona en Linux, macOS y Windows.
+**Eliminá archivos sin perder la opción de recuperarlos.**  
+Papelera, historial, restauración y borrado permanente desde la terminal.
 
-En macOS usa la papelera nativa (`~/.Trash`). En Linux sigue la estructura freedesktop (`Trash/files` con metadatos en `Trash/info`). En Windows todavía usa una carpeta propia dentro de `Temp`.
+[![Release](https://img.shields.io/github/v/release/jyhro/Del?style=flat-square&label=release)](https://github.com/jyhro/Del/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/jyhro/Del/ci.yml?style=flat-square&label=CI)](https://github.com/jyhro/Del/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-MIT-yellow?style=flat-square)](LICENSE)
+[![Rust](https://img.shields.io/badge/Rust-1.95%20(edition%202024)-orange?style=flat-square)](https://www.rust-lang.org/)
+![Linux](https://img.shields.io/badge/Linux-✓-success?style=flat-square)
+![macOS](https://img.shields.io/badge/macOS-✓-success?style=flat-square)
+![Windows](https://img.shields.io/badge/Windows-✓-success?style=flat-square)
 
-Podés restaurar la última eliminación con `del undo`, elegir una entrada por índice o mandar el archivo a otra carpeta con `--restore-to`. El historial se puede filtrar por fecha, nombre, extensión y tamaño, exportar o importar en CSV/JSON, y resumir con `del stats`. También acepta patrones glob, `--exclude`, un límite de papelera con purga LRU y simulación con `--dry-run`.
+[Características](#características) • [Instalación](#instalación) • [Uso](#uso) • [Cómo funciona](#cómo-funciona) • [Desarrollo](#desarrollo) • [Documentación](#documentación)
 
-El borrado permanente hace una pasada de ceros, dos pasadas aleatorias y una verificación opcional con `--verify`. No cruza puntos de montaje. La interfaz está en español por defecto; con `DEL_LANG=en` cambia al inglés básico.
+</div>
+
+`del` mueve archivos y carpetas a la papelera y anota cada eliminación en un historial, así podés recuperarlos si te equivocás. Si necesitás borrar de verdad, `-p` sobrescribe el contenido antes de eliminar el archivo.
+
+> [!TIP]
+> Probá cualquier operación destructiva con `del --dry-run` primero. No mueve ni borra nada.
+
+## Características
+
+| Área | Qué hace |
+| --- | --- |
+| Papelera | Nativa en macOS (`~/.Trash`) y freedesktop en Linux (`Trash/files` + `Trash/info`). En Windows usa una carpeta propia por ahora. |
+| Restauración | Última eliminación con `del undo`, por índice con `del -r N`, o a otra carpeta con `--restore-to`. |
+| Historial | Filtros por fecha, nombre, extensión y tamaño; exportación e importación CSV/JSON; estadísticas con `del stats`. |
+| Patrones | Globs, `--exclude`, límite de papelera con purga LRU y simulación con `--dry-run`. |
+| Borrado permanente | Pasada de ceros, dos pasadas aleatorias, `--verify` y bloqueo de puntos de montaje. |
+| Interfaz | Salida con `rich_rust`, `--verbose`/`--quiet`, confirmaciones `--yes`/`--no` y español por defecto con inglés básico. |
 
 ## Instalación
 
-Requiere Rust 1.95 o superior (edition 2024).
+> [!NOTE]
+> Requiere Rust 1.95 o superior (edition 2024).
 
 Desde el código fuente:
 
@@ -35,22 +53,17 @@ cd Del
 
 Este proyecto no está publicado en crates.io. El crate `del` pertenece a [SauersML/rm](https://github.com/SauersML/rm), el proyecto original en el que está basado este fork.
 
-## Uso rápido
+## Uso
 
-Eliminar a la papelera:
+### Eliminar y simular
 
 ```bash
 del archivo.txt
 del archivo1.txt archivo2.txt mi_carpeta/
-```
-
-Simular antes de ejecutar:
-
-```bash
 del --dry-run archivo.txt
 ```
 
-Restaurar:
+### Restaurar
 
 ```bash
 del -r                 # última eliminación
@@ -59,24 +72,19 @@ del undo               # atajo para la última
 del undo --restore-to ./recuperados
 ```
 
-Ver y filtrar el historial:
+### Historial
 
 ```bash
 del --history
 del --history --name reporte --ext pdf
 del --history --date 2026-01-31 --min-size 10KB --max-size 2MB
-```
-
-Exportar, importar y ver estadísticas:
-
-```bash
 del --history --export csv
 del --history --export json
 del --import historial.json
 del stats
 ```
 
-Patrones, exclusiones y límite de papelera:
+### Patrones y límite de papelera
 
 ```bash
 del "*.log" --exclude importante.log
@@ -84,14 +92,14 @@ del archivo.txt --max-trash-size 100MB
 del archivo.txt --max-trash-size 100MB --dry-run
 ```
 
-Borrado permanente:
+### Borrado permanente
 
 ```bash
 del -p sensible.log
 del -p --verify sensible.log
 ```
 
-Si un nombre empieza con `-`, usá `--` para separar las opciones de los archivos:
+### Nombres que empiezan con `-`
 
 ```bash
 del -- -archivo-raro.txt
@@ -113,8 +121,6 @@ Al eliminar, el archivo se renombra con un sufijo de timestamp y se mueve a la p
 
 El formato actual del historial empieza con `v2|` y escapa `%`, `|`, saltos de línea y retorno de carro. Las entradas anteriores sin prefijo se siguen leyendo.
 
-Ubicaciones por plataforma:
-
 | Plataforma | Papelera | Historial |
 | --- | --- | --- |
 | macOS | `~/.Trash` | `~/.local/share/del_history` |
@@ -132,6 +138,7 @@ El borrado permanente hace, por defecto:
 
 Los archivos vacíos se eliminan sin sobrescritura. Los directorios se recorren recursivamente sin cruzar puntos de montaje.
 
+> [!WARNING]
 > El borrado permanente sobrescribe el contenido, pero no garantiza eliminación forense en SSD, sistemas copy-on-write (APFS/Btrfs), snapshots o hard links.
 
 ## Idiomas
@@ -180,11 +187,6 @@ La CI corre en Ubuntu, macOS y Windows. Las pruebas de integración usan un `HOM
 - [Guía de contribución (ES)](docs/es/CONTRIBUTING.md) · [English](docs/en/CONTRIBUTING.md)
 - [Issues abiertos](https://github.com/jyhro/Del/issues)
 
-## Licencia
-
-MIT. Ver [LICENSE](LICENSE).
-
-## Créditos
-
-- Basado en [`del` / SauersML/rm](https://github.com/SauersML/rm), publicado bajo licencia MIT.
-- Formateo de terminal con [`rich_rust`](https://crates.io/crates/rich_rust).
+<div align="center">
+<sub>Basado en <a href="https://github.com/SauersML/rm">SauersML/rm</a> · Licencia <a href="LICENSE">MIT</a> · Salida con <a href="https://crates.io/crates/rich_rust">rich_rust</a></sub>
+</div>
