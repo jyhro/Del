@@ -82,11 +82,11 @@ cd Del
 ./install.ps1         # Windows (PowerShell)
 ```
 
-Desde crates.io:
+Este proyecto no está publicado en crates.io: el crate `del` pertenece a SauersML, el proyecto original en el que está basado este fork.
 
-```bash
-cargo install del
-```
+## Créditos
+
+Basado en [`del` / SauersML/rm](https://github.com/SauersML/rm), publicado bajo licencia MIT.
 
 ## Cómo funciona (resumen)
 
