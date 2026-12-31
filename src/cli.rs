@@ -235,7 +235,7 @@ pub fn parse_args(console: &Console, args: &[String]) -> Command {
     }
 
     if restore_to.is_some() && !restore {
-        let is_undo = files.len() == 1 && files[0] == PathBuf::from("undo");
+        let is_undo = files.len() == 1 && files[0] == *"undo";
         if !is_undo {
             output::error(console, "--restore-to requiere --restore o undo");
             output::print_usage(console);
@@ -244,7 +244,7 @@ pub fn parse_args(console: &Console, args: &[String]) -> Command {
     }
 
     if !restore && !permanent && !show_history && !clear_history && files.len() == 1
-        && files[0] == PathBuf::from("undo")
+        && files[0] == *"undo"
     {
         restore = true;
     }

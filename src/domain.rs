@@ -15,8 +15,57 @@ pub struct HistoryEntry {
     pub size: u64,
 }
 
+const RECORD_PREFIX: &str = "v2|";
+
+fn encode_field(value: &str) -> String {
+    let mut encoded = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '%' => encoded.push_str("%25"),
+            '|' => encoded.push_str("%7C"),
+            '\n' => encoded.push_str("%0A"),
+            '\r' => encoded.push_str("%0D"),
+            other => encoded.push(other),
+        }
+    }
+    encoded
+}
+
+fn decode_field(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok();
+            if let Some(byte) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                decoded.push(byte);
+                i += 3;
+                continue;
+            }
+        }
+        decoded.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
 impl HistoryEntry {
     pub fn from_record(line: &str) -> Option<Self> {
+        if let Some(rest) = line.strip_prefix(RECORD_PREFIX) {
+            let parts: Vec<&str> = rest.split('|').collect();
+            if parts.len() != 5 {
+                return None;
+            }
+            return Some(HistoryEntry {
+                original_path: decode_field(parts[0]),
+                file_name: decode_field(parts[1]),
+                trash_path: decode_field(parts[2]),
+                timestamp: decode_field(parts[3]),
+                size: parts[4].parse().unwrap_or(0),
+            });
+        }
+
         let parts: Vec<&str> = line.split('|').collect();
         if parts.len() != 5 {
             return None;
@@ -33,8 +82,13 @@ impl HistoryEntry {
 
     pub fn to_record(&self) -> String {
         format!(
-            "{}|{}|{}|{}|{}",
-            self.original_path, self.file_name, self.trash_path, self.timestamp, self.size
+            "{}{}|{}|{}|{}|{}",
+            RECORD_PREFIX,
+            encode_field(&self.original_path),
+            encode_field(&self.file_name),
+            encode_field(&self.trash_path),
+            encode_field(&self.timestamp),
+            self.size
         )
     }
 }
@@ -534,11 +588,12 @@ mod tests {
         let serialized = entry.to_record();
 
         let parts: Vec<&str> = serialized.split('|').collect();
-        assert_eq!(parts.len(), 5);
-        assert_eq!(parts[0], "/home/user/file.txt");
-        assert_eq!(parts[1], "file.txt");
-        assert_eq!(parts[3], "20260523_143022");
-        assert_eq!(parts[4], "12345");
+        assert_eq!(parts.len(), 6);
+        assert_eq!(parts[0], "v2");
+        assert_eq!(parts[1], "/home/user/file.txt");
+        assert_eq!(parts[2], "file.txt");
+        assert_eq!(parts[4], "20260523_143022");
+        assert_eq!(parts[5], "12345");
 
         let deserialized = HistoryEntry::from_record(&serialized).unwrap();
 
@@ -547,5 +602,37 @@ mod tests {
         assert_eq!(entry.trash_path, deserialized.trash_path);
         assert_eq!(entry.timestamp, deserialized.timestamp);
         assert_eq!(entry.size, deserialized.size);
+    }
+
+    #[test]
+    fn test_history_entry_escapes_delimiters_and_newlines() {
+        let entry = HistoryEntry {
+            original_path: "/tmp/a|b\nc%d.txt".to_string(),
+            file_name: "a|b\nc%d.txt".to_string(),
+            trash_path: "/tmp/trash/a|b_20260101_120000".to_string(),
+            timestamp: "20260101_120000".to_string(),
+            size: 99,
+        };
+
+        let serialized = entry.to_record();
+        assert!(serialized.starts_with("v2|"));
+        assert_eq!(serialized.matches('|').count(), 5);
+
+        let deserialized = HistoryEntry::from_record(&serialized).unwrap();
+        assert_eq!(entry.original_path, deserialized.original_path);
+        assert_eq!(entry.file_name, deserialized.file_name);
+        assert_eq!(entry.trash_path, deserialized.trash_path);
+        assert_eq!(entry.size, deserialized.size);
+    }
+
+    #[test]
+    fn test_history_entry_reads_legacy_record() {
+        let legacy = "/home/user/file.txt|file.txt|/trash/file.txt_20260101_120000|20260101_120000|42";
+        let entry = HistoryEntry::from_record(legacy).unwrap();
+        assert_eq!(entry.original_path, "/home/user/file.txt");
+        assert_eq!(entry.file_name, "file.txt");
+        assert_eq!(entry.trash_path, "/trash/file.txt_20260101_120000");
+        assert_eq!(entry.timestamp, "20260101_120000");
+        assert_eq!(entry.size, 42);
     }
 }

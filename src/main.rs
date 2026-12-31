@@ -6,6 +6,7 @@ mod permanent;
 mod trash;
 
 use std::env;
+use std::fs;
 use std::path::PathBuf;
 
 use cli::Command;
@@ -202,7 +203,7 @@ fn main() {
                     s.tick(i + 1, files.len(), path);
                 }
 
-                if !path.exists() {
+                if fs::symlink_metadata(path).is_err() {
                     if let Some(ref s) = spinner {
                         s.clear();
                     }

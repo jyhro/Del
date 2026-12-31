@@ -2,6 +2,7 @@
 
 use std::ffi::OsString;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::domain::{
@@ -199,6 +200,98 @@ impl TrashManager {
     }
 }
 
+fn create_dir_all_private(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(path)
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir_all(path)
+    }
+}
+
+fn copy_symlink(source: &Path, dest: &Path) -> io::Result<()> {
+    let target = fs::read_link(source)?;
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, dest)
+    }
+    #[cfg(windows)]
+    {
+        if fs::metadata(source).map(|m| m.is_dir()).unwrap_or(false) {
+            std::os::windows::fs::symlink_dir(target, dest)
+        } else {
+            std::os::windows::fs::symlink_file(target, dest)
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = (target, dest);
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "symlinks no soportados en esta plataforma",
+        ))
+    }
+}
+
+fn copy_recursive(source: &Path, dest: &Path) -> io::Result<()> {
+    let metadata = fs::symlink_metadata(source)?;
+    let file_type = metadata.file_type();
+
+    if file_type.is_symlink() {
+        return copy_symlink(source, dest);
+    }
+
+    if file_type.is_dir() {
+        fs::create_dir(dest)?;
+        for entry in fs::read_dir(source)? {
+            let entry = entry?;
+            copy_recursive(&entry.path(), &dest.join(entry.file_name()))?;
+        }
+        let _ = fs::set_permissions(dest, metadata.permissions());
+        Ok(())
+    } else if file_type.is_file() {
+        fs::copy(source, dest)?;
+        let _ = fs::set_permissions(dest, metadata.permissions());
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "tipo de archivo no soportado",
+        ))
+    }
+}
+
+fn remove_any(path: &Path) -> io::Result<()> {
+    let metadata = fs::symlink_metadata(path)?;
+    if metadata.file_type().is_dir() && !metadata.file_type().is_symlink() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    }
+}
+
+/// Mueve un archivo o carpeta, con fallback de copia+borrado entre dispositivos.
+fn move_path(source: &Path, dest: &Path) -> io::Result<()> {
+    match fs::rename(source, dest) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
+            copy_recursive(source, dest)?;
+            if let Err(e) = remove_any(source) {
+                let _ = remove_any(dest);
+                return Err(e);
+            }
+            Ok(())
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// Calcula el tamano total de un archivo o carpeta.
 fn calculate_item_size(path: &Path) -> u64 {
     let metadata = match fs::symlink_metadata(path) {
@@ -273,12 +366,12 @@ fn restore_destination(original: &Path) -> Result<PathBuf, Error> {
 impl Delete for TrashManager {
     fn delete(&self, path: &Path) -> Result<DeleteOutcome, Error> {
         if !self.trash_dir.exists() {
-            fs::create_dir_all(&self.trash_dir)?;
+            create_dir_all_private(&self.trash_dir)?;
         }
         let trash = self.build_trash_destination(path)?;
         let size = calculate_item_size(path);
 
-        fs::rename(path, &trash.path)?;
+        move_path(path, &trash.path)?;
 
         let entry = HistoryEntry {
             original_path: path.display().to_string(),
@@ -363,7 +456,7 @@ impl TrashManager {
         }
         let dest = restore_destination_in(orig_path, target_dir)?;
 
-        fs::rename(trash_path, &dest)?;
+        move_path(trash_path, &dest)?;
 
         entries.remove(index);
         self.history.replace_all(&entries)?;
@@ -701,6 +794,47 @@ mod tests {
         }
         assert!(!link.exists());
         assert_eq!(fs::read(&target).unwrap(), b"keep me");
+
+        fs::remove_dir_all(&dir).unwrap_or(());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_delete_broken_symlink() {
+        use crate::domain::Delete;
+        use std::os::unix::fs::symlink;
+
+        let dir = temp_dir("broken_symlink");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let link = dir.join("broken.txt");
+        symlink(dir.join("does-not-exist"), &link).unwrap();
+
+        let mgr = TrashManager::new(
+            dir.join("trash"),
+            Box::new(FileHistoryRepository::new(dir.join("history"))),
+        );
+        let outcome = mgr.delete(&link).unwrap();
+        assert!(matches!(outcome, DeleteOutcome::Trash { .. }));
+        assert!(fs::symlink_metadata(&link).is_err());
+
+        fs::remove_dir_all(&dir).unwrap_or(());
+    }
+
+    #[test]
+    fn test_move_path_moves_directory_with_nested_entries() {
+        let dir = temp_dir("move_path");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("source").join("nested")).unwrap();
+        fs::write(dir.join("source").join("root.txt"), b"root").unwrap();
+        fs::write(dir.join("source").join("nested").join("child.txt"), b"child").unwrap();
+
+        let dest = dir.join("dest");
+        move_path(&dir.join("source"), &dest).unwrap();
+
+        assert!(!dir.join("source").exists());
+        assert_eq!(fs::read(dest.join("root.txt")).unwrap(), b"root");
+        assert_eq!(fs::read(dest.join("nested").join("child.txt")).unwrap(), b"child");
 
         fs::remove_dir_all(&dir).unwrap_or(());
     }

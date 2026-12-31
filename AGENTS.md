@@ -45,7 +45,7 @@ No CI config, formatter config, or linter config committed.
 
 - **UI language is Spanish** — all prompts, errors, help text, and status messages are in Spanish.
 - **No lib.rs** — modules are declared in `main.rs` via `mod`; not importable as a library.
-- **History file** location: `~/.local/share/del_history` (Unix) or `%USERPROFILE%\AppData\Local\del_history` (Windows). Format is pipe-delimited CSV: `original_path|file_name|trash_path|timestamp|size`.
+- **History file** location: `~/.local/share/del_history` (Unix) or `%USERPROFILE%\AppData\Local\del_history` (Windows). Format is pipe-delimited: new rows start with `v2|` and percent-escape `%`, `|`, `\n` and `\r` in path fields; legacy rows without the prefix are still parsed. Writes use a lock file and atomic temp-file rename.
 - **Trash directory**: `~/.local/share/Trash` (Unix) or `%USERPROFILE%\AppData\Local\Temp\Trash` (Windows).
 - **Permanent delete** (`-p`) uses XOR in-memory encryption + 2 random overwrite passes via `OsRng`. Zero-length files are removed without overwrite. Requires interactive `s/n` confirmation on stdin.
 - **`--clear-history`** also requires interactive `s/n` confirmation.
