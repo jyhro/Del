@@ -12,12 +12,14 @@ const BUFFER_SIZE: usize = 64 * 1024;
 const RANDOM_OVERWRITE_PASSES: usize = 2;
 
 /// Eliminador permanente de archivos y carpetas.
-pub struct PermanentDeleter;
+pub struct PermanentDeleter {
+    verify: bool,
+}
 
 impl PermanentDeleter {
-    /// Crea un eliminador permanente.
-    pub fn new() -> Self {
-        PermanentDeleter
+    /// Crea un eliminador permanente; `verify` activa la verificación de ceros.
+    pub fn with_verify(verify: bool) -> Self {
+        PermanentDeleter { verify }
     }
 
     /// Calcula la eliminacion permanente sin tocar el archivo.
@@ -78,6 +80,38 @@ fn xor_file_in_place(path: &Path) -> io::Result<()> {
 }
 
 /// Sobreescribe el archivo con datos aleatorios varias pasadas.
+fn overwrite_with_zeros(path: &Path) -> io::Result<()> {
+    let len = fs::symlink_metadata(path)?.len();
+    if len == 0 {
+        return Ok(());
+    }
+    let mut file = fs::OpenOptions::new().write(true).open(path)?;
+    let zeros = vec![0u8; BUFFER_SIZE];
+    let mut remaining = len;
+    file.seek(SeekFrom::Start(0))?;
+    while remaining > 0 {
+        let write_len = remaining.min(zeros.len() as u64) as usize;
+        file.write_all(&zeros[..write_len])?;
+        remaining -= write_len as u64;
+    }
+    file.set_len(len)?;
+    file.sync_all()
+}
+
+fn verify_all_zeros(path: &Path) -> io::Result<bool> {
+    let mut file = fs::File::open(path)?;
+    let mut buf = vec![0u8; BUFFER_SIZE];
+    loop {
+        let read = file.read(&mut buf)?;
+        if read == 0 {
+            return Ok(true);
+        }
+        if buf[..read].iter().any(|b| *b != 0) {
+            return Ok(false);
+        }
+    }
+}
+
 fn overwrite_with_random(path: &Path, passes: usize) -> io::Result<()> {
     let len = fs::symlink_metadata(path)?.len();
     if len == 0 {
@@ -107,13 +141,17 @@ fn overwrite_with_random(path: &Path, passes: usize) -> io::Result<()> {
 }
 
 /// Elimina un archivo con sobreescritura y limpieza final.
-fn secure_delete_file(path: &Path) -> io::Result<()> {
+fn secure_delete_file(path: &Path, verify: bool) -> io::Result<()> {
     let len = fs::symlink_metadata(path)?.len();
     if len == 0 {
         return fs::remove_file(path);
     }
 
     xor_file_in_place(path)?;
+    overwrite_with_zeros(path)?;
+    if verify && !verify_all_zeros(path)? {
+        return Err(io::Error::other("verificacion de sobrescritura fallida"));
+    }
     overwrite_with_random(path, RANDOM_OVERWRITE_PASSES)?;
 
     fs::remove_file(path)?;
@@ -121,16 +159,40 @@ fn secure_delete_file(path: &Path) -> io::Result<()> {
 }
 
 /// Elimina una carpeta borrando sus archivos primero.
-fn secure_delete_dir(path: &Path) -> io::Result<()> {
+fn device_id(metadata: &fs::Metadata) -> u64 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        metadata.dev()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = metadata;
+        0
+    }
+}
+
+fn device_crossed(root_device: u64, child_device: u64) -> bool {
+    child_device != root_device
+}
+
+fn secure_delete_dir(path: &Path, root_device: u64, verify: bool) -> io::Result<()> {
     for entry in fs::read_dir(path)? {
         let entry = entry?;
         let child_path = entry.path();
         let file_type = entry.file_type()?;
 
         if file_type.is_dir() {
-            secure_delete_dir(&child_path)?;
+            let metadata = fs::symlink_metadata(&child_path)?;
+            if device_crossed(root_device, device_id(&metadata)) {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "punto de montaje detectado; no se cruza durante el borrado permanente",
+                ));
+            }
+            secure_delete_dir(&child_path, root_device, verify)?;
         } else if file_type.is_file() {
-            secure_delete_file(&child_path)?;
+            secure_delete_file(&child_path, verify)?;
         } else {
             fs::remove_file(&child_path)?;
         }
@@ -144,9 +206,10 @@ impl Delete for PermanentDeleter {
     fn delete(&self, path: &Path) -> Result<DeleteOutcome, Error> {
         let metadata = fs::symlink_metadata(path)?;
         let result = if metadata.is_dir() {
-            secure_delete_dir(path)
+            let root_device = device_id(&metadata);
+            secure_delete_dir(path, root_device, self.verify)
         } else if metadata.is_file() {
-            secure_delete_file(path)
+            secure_delete_file(path, self.verify)
         } else {
             fs::remove_file(path)
         };
@@ -199,7 +262,7 @@ mod tests {
         let file_path = dir.join("test.txt");
         fs::write(&file_path, b"sensitive content").unwrap();
 
-        secure_delete_file(&file_path).unwrap();
+        secure_delete_file(&file_path, false).unwrap();
         assert!(!file_path.exists(), "file should be removed");
 
         fs::remove_dir_all(&dir).unwrap_or(());
@@ -214,7 +277,7 @@ mod tests {
         let file_path = dir.join("empty.txt");
         fs::write(&file_path, b"").unwrap();
 
-        secure_delete_file(&file_path).unwrap();
+        secure_delete_file(&file_path, false).unwrap();
         assert!(!file_path.exists(), "empty file should be removed");
 
         fs::remove_dir_all(&dir).unwrap_or(());
@@ -229,9 +292,33 @@ mod tests {
         fs::write(dir.join("root.txt"), b"root content").unwrap();
         fs::write(dir.join("nested").join("child.txt"), b"child content").unwrap();
 
-        secure_delete_dir(&dir).unwrap();
+        let dev = device_id(&fs::symlink_metadata(&dir).unwrap());
+        secure_delete_dir(&dir, dev, false).unwrap();
         assert!(!dir.exists(), "directory should be removed");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_zero_pass_and_verification() {
+        let dir = std::env::temp_dir().join("del_test_zero_verify");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let file_path = dir.join("data.bin");
+        fs::write(&file_path, b"secret content").unwrap();
+
+        overwrite_with_zeros(&file_path).unwrap();
+        assert!(verify_all_zeros(&file_path).unwrap());
+
+        fs::write(&file_path, b"x").unwrap();
+        assert!(!verify_all_zeros(&file_path).unwrap());
+
+        fs::remove_dir_all(&dir).unwrap_or(());
+    }
+
+    #[test]
+    fn test_device_crossed_detection() {
+        assert!(!device_crossed(1, 1));
+        assert!(device_crossed(1, 2));
     }
 }

@@ -10,6 +10,12 @@ use crate::domain::{
     HistoryRepository, Restore, RestoreOutcome, RestorePreview, current_timestamp,
 };
 
+/// Resultado de una purga por limite de tamaño.
+pub struct PurgeOutcome {
+    pub entries: Vec<HistoryEntry>,
+    pub freed: u64,
+}
+
 struct TrashDestination {
     file_name: OsString,
     timestamp: String,
@@ -69,12 +75,20 @@ impl TrashManager {
         }
 
         let total_count = entries.len();
+        let mut indices: Vec<usize> = (0..entries.len()).collect();
         if filter.is_active() {
+            let keep: Vec<bool> = entries.iter().map(|entry| filter.matches(entry)).collect();
+            indices = indices
+                .into_iter()
+                .zip(&keep)
+                .filter_map(|(idx, keep)| keep.then_some(idx))
+                .collect();
             entries.retain(|entry| filter.matches(entry));
         }
 
         Ok(HistoryList {
             entries,
+            indices,
             pruned,
             total_count,
         })
@@ -98,6 +112,59 @@ impl TrashManager {
     /// Devuelve historial filtrado sin persistir la limpieza de entradas obsoletas.
     pub fn preview_history_filtered(&self, filter: &HistoryFilter) -> Result<HistoryList, Error> {
         self.list_history_with_filter(false, filter)
+    }
+
+    /// Previsualiza entradas que se purgarian al superar `max_size`.
+    pub fn preview_purge_to_limit(&self, max_size: u64) -> Result<PurgeOutcome, Error> {
+        self.purge_to_limit_inner(max_size, false)
+    }
+
+    /// Purga las entradas mas antiguas del historial hasta respetar `max_size`.
+    pub fn purge_to_limit(&self, max_size: u64) -> Result<PurgeOutcome, Error> {
+        self.purge_to_limit_inner(max_size, true)
+    }
+
+    fn purge_to_limit_inner(&self, max_size: u64, persist: bool) -> Result<PurgeOutcome, Error> {
+        let (mut entries, _) = self.read_history(persist)?;
+        for entry in &mut entries {
+            if entry.size == 0 {
+                entry.size = calculate_item_size(Path::new(&entry.trash_path));
+            }
+        }
+        let mut total: u64 = entries.iter().map(|e| e.size).sum();
+        let mut order: Vec<usize> = (0..entries.len()).collect();
+        order.sort_by(|a, b| entries[*a].timestamp.cmp(&entries[*b].timestamp));
+
+        let mut removed = Vec::new();
+        let mut freed = 0u64;
+        let mut remove_flags = vec![false; entries.len()];
+        for idx in order {
+            if total <= max_size {
+                break;
+            }
+            if persist {
+                let path = Path::new(&entries[idx].trash_path);
+                if path_exists(path) && remove_any(path).is_err() {
+                    continue;
+                }
+            }
+            total = total.saturating_sub(entries[idx].size);
+            freed += entries[idx].size;
+            remove_flags[idx] = true;
+            removed.push(entries[idx].clone());
+        }
+        if persist && !removed.is_empty() {
+            let remaining: Vec<HistoryEntry> = entries
+                .into_iter()
+                .enumerate()
+                .filter_map(|(i, entry)| (!remove_flags[i]).then_some(entry))
+                .collect();
+            self.history.replace_all(&remaining)?;
+        }
+        Ok(PurgeOutcome {
+            entries: removed,
+            freed,
+        })
     }
 
     /// Vacía el historial si existe.
@@ -170,21 +237,60 @@ impl TrashManager {
         })
     }
 
+    fn trash_info_dir(&self) -> Option<PathBuf> {
+        if self.trash_dir.file_name()? != "files" {
+            return None;
+        }
+        let parent = self.trash_dir.parent()?;
+        (parent.file_name()? == "Trash").then(|| parent.join("info"))
+    }
+
+    fn maybe_write_trash_info(&self, original: &Path, trash: &TrashDestination) {
+        let Some(info_dir) = self.trash_info_dir() else {
+            return;
+        };
+        if fs::create_dir_all(&info_dir).is_err() {
+            return;
+        }
+        let trash_name = trash
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let encoded = percent_encode_path(&original.to_string_lossy());
+        let date = trash_date(&trash.timestamp);
+        let info = format!("[Trash Info]\nPath={}\nDeletionDate={}\n", encoded, date);
+        let _ = fs::write(info_dir.join(format!("{}.trashinfo", trash_name)), info);
+    }
+
+    fn maybe_remove_trash_info(&self, trash_path: &Path) {
+        let Some(info_dir) = self.trash_info_dir() else {
+            return;
+        };
+        let Some(name) = trash_path.file_name() else {
+            return;
+        };
+        let mut info_name = name.to_os_string();
+        info_name.push(".trashinfo");
+        let _ = fs::remove_file(info_dir.join(info_name));
+    }
+
     fn build_trash_destination(&self, path: &Path) -> Result<TrashDestination, Error> {
         let file_name = path
             .file_name()
             .ok_or_else(|| Error::NoFileName(path.to_path_buf()))?
             .to_os_string();
         let timestamp = current_timestamp();
+        let original_name = file_name.to_string_lossy();
         let mut counter = 0usize;
 
         loop {
-            let mut trash_name = file_name.clone();
-            if counter == 0 {
-                trash_name.push(format!("_{}", timestamp));
+            let suffix = if counter == 0 {
+                format!("_{}", timestamp)
             } else {
-                trash_name.push(format!("_{}_{}", timestamp, counter));
-            }
+                format!("_{}_{}", timestamp, counter)
+            };
+            let trash_name = OsString::from(trash_file_name(&original_name, &suffix));
 
             let trash_path = self.trash_dir.join(&trash_name);
             if !path_exists(&trash_path) {
@@ -198,6 +304,64 @@ impl TrashManager {
             counter += 1;
         }
     }
+}
+
+fn percent_encode_path(path: &str) -> String {
+    let mut encoded = String::new();
+    for byte in path.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(*byte, b'-' | b'_' | b'.' | b'~' | b'/') {
+            encoded.push(*byte as char);
+        } else {
+            encoded.push_str(&format!("%{:02X}", byte));
+        }
+    }
+    encoded
+}
+
+fn trash_date(timestamp: &str) -> String {
+    if timestamp.len() == 15 && timestamp.as_bytes()[8] == b'_' {
+        format!(
+            "{}-{}-{}T{}:{}:{}",
+            &timestamp[0..4],
+            &timestamp[4..6],
+            &timestamp[6..8],
+            &timestamp[9..11],
+            &timestamp[11..13],
+            &timestamp[13..15]
+        )
+    } else {
+        timestamp.to_string()
+    }
+}
+
+fn trash_file_name(file_name: &str, suffix: &str) -> String {
+    const NAME_MAX: usize = 255;
+    if file_name.len() + suffix.len() <= NAME_MAX {
+        return format!("{}{}", file_name, suffix);
+    }
+    let (stem, extension) = match file_name.rfind('.') {
+        Some(idx) if idx > 0 => (&file_name[..idx], &file_name[idx..]),
+        _ => (file_name, ""),
+    };
+    if extension.len() + suffix.len() >= NAME_MAX {
+        let mut truncated = String::new();
+        for ch in file_name.chars() {
+            if truncated.len() + ch.len_utf8() + suffix.len() > NAME_MAX {
+                break;
+            }
+            truncated.push(ch);
+        }
+        return format!("{}{}", truncated, suffix);
+    }
+    let budget = NAME_MAX - suffix.len() - extension.len();
+    let mut truncated = String::new();
+    for ch in stem.chars() {
+        if truncated.len() + ch.len_utf8() > budget {
+            break;
+        }
+        truncated.push(ch);
+    }
+    format!("{}{}{}", truncated, extension, suffix)
 }
 
 fn create_dir_all_private(path: &Path) -> io::Result<()> {
@@ -376,6 +540,7 @@ impl Delete for TrashManager {
         let size = calculate_item_size(path);
 
         move_path(path, &trash.path)?;
+        self.maybe_write_trash_info(path, &trash);
 
         let entry = HistoryEntry {
             original_path: path.display().to_string(),
@@ -459,8 +624,14 @@ impl TrashManager {
             fs::create_dir_all(dir)?;
         }
         let dest = restore_destination_in(orig_path, target_dir)?;
+        if let Some(parent) = dest.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent)?;
+        }
 
         move_path(trash_path, &dest)?;
+        self.maybe_remove_trash_info(trash_path);
 
         entries.remove(index);
         self.history.replace_all(&entries)?;
@@ -600,6 +771,80 @@ mod tests {
         assert_eq!(list.total_count, 2);
         assert_eq!(list.entries.len(), 1);
         assert_eq!(list.entries[0].file_name, "report.txt");
+        assert_eq!(list.indices, vec![0]);
+
+        let log_filter = HistoryFilter {
+            extension: Some("log".to_string()),
+            ..HistoryFilter::default()
+        };
+        let log_list = mgr.list_history_filtered(&log_filter).unwrap();
+        assert_eq!(log_list.indices, vec![1]);
+
+        fs::remove_dir_all(&dir).unwrap_or(());
+    }
+
+    #[test]
+    fn test_trash_file_name_truncates_preserving_extension() {
+        let name = format!("{}.txt", "a".repeat(250));
+        let result = trash_file_name(&name, "_20260101_120000");
+        assert!(result.len() <= 255);
+        assert!(result.ends_with(".txt_20260101_120000"));
+    }
+
+    #[test]
+    fn test_delete_and_restore_long_file_name() {
+        use crate::domain::Delete;
+
+        let dir = temp_dir("long_filename");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let name = format!("{}.txt", "a".repeat(245));
+        let file_path = dir.join(&name);
+        fs::write(&file_path, b"long name").unwrap();
+
+        let mgr = TrashManager::new(
+            dir.join("trash"),
+            Box::new(FileHistoryRepository::new(dir.join("history"))),
+        );
+        mgr.delete(&file_path).unwrap();
+        assert!(!file_path.exists());
+
+        match mgr.restore().unwrap() {
+            RestoreOutcome::Restored { dest } => {
+                assert_eq!(dest, file_path);
+                assert_eq!(fs::read(&dest).unwrap(), b"long name");
+            }
+            other => panic!("expected restore, got {:?}", other),
+        }
+
+        fs::remove_dir_all(&dir).unwrap_or(());
+    }
+
+    #[test]
+    fn test_restore_recreates_missing_parent_directory() {
+        use crate::domain::Delete;
+
+        let dir = temp_dir("missing_parent");
+        let _ = fs::remove_dir_all(&dir);
+        let parent = dir.join("nested").join("folder");
+        fs::create_dir_all(&parent).unwrap();
+        let file_path = parent.join("file.txt");
+        fs::write(&file_path, b"data").unwrap();
+
+        let mgr = TrashManager::new(
+            dir.join("trash"),
+            Box::new(FileHistoryRepository::new(dir.join("history"))),
+        );
+        mgr.delete(&file_path).unwrap();
+        fs::remove_dir_all(&parent).unwrap();
+
+        match mgr.restore().unwrap() {
+            RestoreOutcome::Restored { dest } => {
+                assert_eq!(dest, file_path);
+                assert_eq!(fs::read(&dest).unwrap(), b"data");
+            }
+            other => panic!("expected restore, got {:?}", other),
+        }
 
         fs::remove_dir_all(&dir).unwrap_or(());
     }
@@ -694,7 +939,9 @@ mod tests {
             other => panic!("expected restore, got {:?}", other),
         }
         assert!(!trash_path.exists());
-        assert!(!history_path.exists() || fs::read_to_string(&history_path).unwrap().trim().is_empty());
+        assert!(
+            !history_path.exists() || fs::read_to_string(&history_path).unwrap().trim().is_empty()
+        );
 
         fs::remove_dir_all(&dir).unwrap_or(());
     }
@@ -792,7 +1039,12 @@ mod tests {
 
         match outcome {
             DeleteOutcome::Trash { dest, .. } => {
-                assert!(fs::symlink_metadata(&dest).unwrap().file_type().is_symlink());
+                assert!(
+                    fs::symlink_metadata(&dest)
+                        .unwrap()
+                        .file_type()
+                        .is_symlink()
+                );
             }
             other => panic!("expected trash outcome, got {:?}", other),
         }
@@ -828,7 +1080,12 @@ mod tests {
 
         match mgr.restore().unwrap() {
             RestoreOutcome::Restored { dest } => {
-                assert!(fs::symlink_metadata(&dest).unwrap().file_type().is_symlink());
+                assert!(
+                    fs::symlink_metadata(&dest)
+                        .unwrap()
+                        .file_type()
+                        .is_symlink()
+                );
             }
             other => panic!("expected restore, got {:?}", other),
         }
@@ -842,14 +1099,103 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("source").join("nested")).unwrap();
         fs::write(dir.join("source").join("root.txt"), b"root").unwrap();
-        fs::write(dir.join("source").join("nested").join("child.txt"), b"child").unwrap();
+        fs::write(
+            dir.join("source").join("nested").join("child.txt"),
+            b"child",
+        )
+        .unwrap();
 
         let dest = dir.join("dest");
         move_path(&dir.join("source"), &dest).unwrap();
 
         assert!(!dir.join("source").exists());
         assert_eq!(fs::read(dest.join("root.txt")).unwrap(), b"root");
-        assert_eq!(fs::read(dest.join("nested").join("child.txt")).unwrap(), b"child");
+        assert_eq!(
+            fs::read(dest.join("nested").join("child.txt")).unwrap(),
+            b"child"
+        );
+
+        fs::remove_dir_all(&dir).unwrap_or(());
+    }
+
+    #[test]
+    fn test_purge_to_limit_removes_oldest_entries() {
+        let dir = temp_dir("purge_limit");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let history_path = dir.join("history");
+        let repo = FileHistoryRepository::new(history_path.clone());
+        let old_trash = dir.join("old.txt_20260101_120000");
+        let new_trash = dir.join("new.txt_20260201_120000");
+        fs::write(&old_trash, vec![0u8; 100]).unwrap();
+        fs::write(&new_trash, vec![0u8; 100]).unwrap();
+        repo.append(&HistoryEntry {
+            original_path: dir.join("old.txt").display().to_string(),
+            file_name: "old.txt".to_string(),
+            trash_path: old_trash.display().to_string(),
+            timestamp: "20260101_120000".to_string(),
+            size: 100,
+        })
+        .unwrap();
+        repo.append(&HistoryEntry {
+            original_path: dir.join("new.txt").display().to_string(),
+            file_name: "new.txt".to_string(),
+            trash_path: new_trash.display().to_string(),
+            timestamp: "20260201_120000".to_string(),
+            size: 100,
+        })
+        .unwrap();
+
+        let mgr = TrashManager::new(
+            dir.join("trash"),
+            Box::new(FileHistoryRepository::new(history_path.clone())),
+        );
+        let preview = mgr.preview_purge_to_limit(100).unwrap();
+        assert_eq!(preview.entries.len(), 1);
+        assert_eq!(preview.freed, 100);
+        assert!(old_trash.exists());
+
+        let outcome = mgr.purge_to_limit(100).unwrap();
+        assert_eq!(outcome.entries.len(), 1);
+        assert_eq!(outcome.entries[0].file_name, "old.txt");
+        assert!(!old_trash.exists());
+        assert!(new_trash.exists());
+        let remaining = FileHistoryRepository::new(history_path).read_all().unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].file_name, "new.txt");
+
+        fs::remove_dir_all(&dir).unwrap_or(());
+    }
+
+    #[test]
+    fn test_linux_trash_info_is_written_and_removed_on_restore() {
+        use crate::domain::Delete;
+
+        let dir = temp_dir("trash_info");
+        let _ = fs::remove_dir_all(&dir);
+        let trash_root = dir.join("Trash");
+        fs::create_dir_all(trash_root.join("files")).unwrap();
+        let file_path = dir.join("a b.txt");
+        fs::write(&file_path, b"data").unwrap();
+
+        let mgr = TrashManager::new(
+            trash_root.join("files"),
+            Box::new(FileHistoryRepository::new(dir.join("history"))),
+        );
+        mgr.delete(&file_path).unwrap();
+        let info_files: Vec<PathBuf> = fs::read_dir(trash_root.join("info"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .collect();
+        assert_eq!(info_files.len(), 1);
+        let info = fs::read_to_string(&info_files[0]).unwrap();
+        assert!(info.contains("Path="));
+        assert!(info.contains("DeletionDate="));
+
+        mgr.restore().unwrap();
+        assert!(!info_files[0].exists());
+        assert!(file_path.exists());
 
         fs::remove_dir_all(&dir).unwrap_or(());
     }

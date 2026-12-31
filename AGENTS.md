@@ -22,6 +22,8 @@ src/
 ├── output.rs      All console output via rich_rust (Console, markup, Table, Panel, Spinner), confirm prompts
 ├── cli.rs         Arg parsing → Command enum, did-you-mean, print_usage
 ├── history.rs     FileHistoryRepository: history file I/O, CSV parse/serialize
+├── backup.rs      CSV/JSON history export/import
+├── i18n.rs        Minimal Spanish/English localization (DEL_LANG=en)
 ├── trash.rs       TrashManager: file move I/O, depends on Box<dyn HistoryRepository>
 └── permanent.rs   PermanentDeleter: secure overwrite + delete logic (no printing)
 ```
@@ -33,7 +35,8 @@ Architecture: **business logic never prints or reads stdin**. Modules return dom
 ```bash
 cargo build               # debug build
 cargo build --release     # release build
-cargo test                # all tests (inline unit tests only, no --test dir)
+cargo test                # all unit + integration tests
+cargo test --test cli_smoke  # CLI smoke tests (isolated temp HOME/USERPROFILE)
 cargo test <name>         # single test by fn name (run from project root)
 cargo run -- <args>       # run the CLI, e.g. cargo run -- --help
 cargo run -- file.txt     # move file.txt to trash

@@ -23,8 +23,7 @@ impl FileHistoryRepository {
             .file_name()
             .map(|value| value.to_string_lossy().into_owned())
             .unwrap_or_else(|| "del_history".to_string());
-        self.history_file
-            .with_file_name(format!(".{}.lock", name))
+        self.history_file.with_file_name(format!(".{}.lock", name))
     }
 
     fn acquire_lock(&self) -> Result<fs::File, Error> {
@@ -118,11 +117,9 @@ impl HistoryRepository for FileHistoryRepository {
             .file_name()
             .map(|value| value.to_string_lossy().into_owned())
             .unwrap_or_else(|| "del_history".to_string());
-        let temp_path = self.history_file.with_file_name(format!(
-            ".{}.tmp.{}",
-            name,
-            std::process::id()
-        ));
+        let temp_path =
+            self.history_file
+                .with_file_name(format!(".{}.tmp.{}", name, std::process::id()));
 
         let result = (|| -> Result<(), Error> {
             let mut options = fs::OpenOptions::new();

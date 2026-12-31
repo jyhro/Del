@@ -153,6 +153,7 @@ impl HistoryFilter {
 /// Resultado de listar historial, incluyendo informacion de filtros.
 pub struct HistoryList {
     pub entries: Vec<HistoryEntry>,
+    pub indices: Vec<usize>,
     pub pruned: usize,
     pub total_count: usize,
 }
@@ -160,8 +161,10 @@ pub struct HistoryList {
 impl HistoryList {
     pub fn unfiltered(entries: Vec<HistoryEntry>, pruned: usize) -> Self {
         let total_count = entries.len();
+        let indices = (0..total_count).collect();
         HistoryList {
             entries,
+            indices,
             pruned,
             total_count,
         }
@@ -175,6 +178,7 @@ pub enum Error {
     InvalidIndex { given: usize, count: usize },
     NoHistory,
     NoFileName(PathBuf),
+    InvalidFormat(String),
 }
 
 impl fmt::Display for Error {
@@ -194,6 +198,7 @@ impl fmt::Display for Error {
                 "La ruta '{}' no tiene un nombre de archivo válido",
                 p.display()
             ),
+            Error::InvalidFormat(m) => write!(f, "Formato inválido: {}", m),
         }
     }
 }
@@ -329,14 +334,21 @@ impl Summary {
 
 /// Formatea un tamano en unidades legibles.
 pub fn format_size(size: u64) -> String {
-    if size >= 1_000_000_000 {
-        format!("{:.1} GB", size as f64 / 1_000_000_000.0)
-    } else if size >= 1_000_000 {
-        format!("{:.1} MB", size as f64 / 1_000_000.0)
-    } else if size >= 1_000 {
-        format!("{:.1} KB", size as f64 / 1_000.0)
-    } else {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut value = size as f64;
+    let mut unit = 0usize;
+    while value >= 1_000.0 && unit < UNITS.len() - 1 {
+        value /= 1_000.0;
+        unit += 1;
+    }
+    if format!("{:.1}", value) == "1000.0" && unit < UNITS.len() - 1 {
+        value /= 1_000.0;
+        unit += 1;
+    }
+    if unit == 0 {
         format!("{} B", size)
+    } else {
+        format!("{:.1} {}", value, UNITS[unit])
     }
 }
 
@@ -379,6 +391,49 @@ fn civil_from_days(days_since_unix_epoch: i64) -> (i32, u32, u32) {
     (year, month, day)
 }
 
+/// Estadisticas agregadas del historial.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsageStats {
+    pub count: usize,
+    pub total_size: u64,
+    pub first_timestamp: Option<String>,
+    pub last_timestamp: Option<String>,
+    pub by_month: Vec<(String, usize, u64)>,
+}
+
+pub fn compute_stats(entries: &[HistoryEntry]) -> UsageStats {
+    let total_size = entries.iter().map(|e| e.size).sum();
+    let mut timestamps: Vec<&str> = entries.iter().map(|e| e.timestamp.as_str()).collect();
+    timestamps.sort_unstable();
+    let first_timestamp = timestamps.first().map(|s| s.to_string());
+    let last_timestamp = timestamps.last().map(|s| s.to_string());
+
+    let mut months: std::collections::BTreeMap<String, (usize, u64)> =
+        std::collections::BTreeMap::new();
+    for entry in entries {
+        let month = entry
+            .timestamp
+            .get(0..6)
+            .unwrap_or("desconocido")
+            .to_string();
+        let slot = months.entry(month).or_insert((0, 0));
+        slot.0 += 1;
+        slot.1 += entry.size;
+    }
+    let by_month = months
+        .into_iter()
+        .map(|(month, (count, size))| (month, count, size))
+        .collect();
+
+    UsageStats {
+        count: entries.len(),
+        total_size,
+        first_timestamp,
+        last_timestamp,
+        by_month,
+    }
+}
+
 /// Cuenta cuantas entradas del historial ya no existen en trash.
 pub fn prune_stale_entries(entries: &[HistoryEntry]) -> usize {
     let before = entries.len();
@@ -414,14 +469,14 @@ mod tests {
     fn test_format_size_kb() {
         assert_eq!(format_size(1_000), "1.0 KB");
         assert_eq!(format_size(1_500), "1.5 KB");
-        assert_eq!(format_size(999_999), "1000.0 KB");
+        assert_eq!(format_size(999_999), "1.0 MB");
     }
 
     #[test]
     fn test_format_size_mb() {
         assert_eq!(format_size(1_000_000), "1.0 MB");
         assert_eq!(format_size(2_500_000), "2.5 MB");
-        assert_eq!(format_size(999_999_999), "1000.0 MB");
+        assert_eq!(format_size(999_999_999), "1.0 GB");
     }
 
     #[test]
@@ -626,8 +681,36 @@ mod tests {
     }
 
     #[test]
+    fn test_compute_stats_summarizes_history() {
+        let entries = vec![
+            HistoryEntry {
+                original_path: "/tmp/a".to_string(),
+                file_name: "a".to_string(),
+                trash_path: "/tmp/t/a".to_string(),
+                timestamp: "20260101_120000".to_string(),
+                size: 100,
+            },
+            HistoryEntry {
+                original_path: "/tmp/b".to_string(),
+                file_name: "b".to_string(),
+                trash_path: "/tmp/t/b".to_string(),
+                timestamp: "20260201_120000".to_string(),
+                size: 250,
+            },
+        ];
+        let stats = compute_stats(&entries);
+        assert_eq!(stats.count, 2);
+        assert_eq!(stats.total_size, 350);
+        assert_eq!(stats.first_timestamp.as_deref(), Some("20260101_120000"));
+        assert_eq!(stats.last_timestamp.as_deref(), Some("20260201_120000"));
+        assert_eq!(stats.by_month.len(), 2);
+        assert_eq!(stats.by_month[0], ("202601".to_string(), 1, 100));
+    }
+
+    #[test]
     fn test_history_entry_reads_legacy_record() {
-        let legacy = "/home/user/file.txt|file.txt|/trash/file.txt_20260101_120000|20260101_120000|42";
+        let legacy =
+            "/home/user/file.txt|file.txt|/trash/file.txt_20260101_120000|20260101_120000|42";
         let entry = HistoryEntry::from_record(legacy).unwrap();
         assert_eq!(entry.original_path, "/home/user/file.txt");
         assert_eq!(entry.file_name, "file.txt");

@@ -1,107 +1,147 @@
 use rich_rust::markup;
 use rich_rust::prelude::*;
+use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicU8, Ordering};
 
 use crate::domain::{self, Error, Summary};
 
-const QUIET: u8 = 0;
-const NORMAL: u8 = 1;
-const VERBOSE: u8 = 2;
-static VERBOSITY: AtomicU8 = AtomicU8::new(NORMAL);
-
-pub fn set_verbosity(verbose: bool, quiet: bool) {
-    let level = if quiet {
-        QUIET
-    } else if verbose {
-        VERBOSE
-    } else {
-        NORMAL
-    };
-    VERBOSITY.store(level, Ordering::Relaxed);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verbosity {
+    Quiet,
+    Normal,
+    Verbose,
 }
 
-fn is_quiet() -> bool {
-    VERBOSITY.load(Ordering::Relaxed) == QUIET
+pub struct Output {
+    console: Console,
+    verbosity: Verbosity,
+    lang: crate::i18n::Lang,
 }
 
-fn is_verbose() -> bool {
-    VERBOSITY.load(Ordering::Relaxed) == VERBOSE
-}
+impl Output {
+    pub fn new(verbosity: Verbosity) -> Self {
+        Output {
+            console: Console::new(),
+            verbosity,
+            lang: crate::i18n::Lang::from_env(),
+        }
+    }
 
-pub fn verbose(console: &Console, msg: impl AsRef<str>) {
-    if is_verbose() {
-        console.print(&format!("[dim]{}[/]", msg.as_ref()));
+    fn print(&self, text: &str) {
+        self.console.print(&crate::i18n::translate(self.lang, text));
+    }
+
+    fn t(&self, text: &str) -> String {
+        crate::i18n::translate(self.lang, text)
+    }
+
+    #[cfg(test)]
+    pub fn verbosity(&self) -> Verbosity {
+        self.verbosity
+    }
+
+    pub fn set_verbosity(&mut self, verbose: bool, quiet: bool) {
+        self.verbosity = if quiet {
+            Verbosity::Quiet
+        } else if verbose {
+            Verbosity::Verbose
+        } else {
+            Verbosity::Normal
+        };
+    }
+
+    fn is_quiet(&self) -> bool {
+        self.verbosity == Verbosity::Quiet
+    }
+
+    fn is_verbose(&self) -> bool {
+        self.verbosity == Verbosity::Verbose
     }
 }
 
-pub fn show_version(console: &Console) {
-    console.print(&format!("[bold]del[/] v{}", env!("CARGO_PKG_VERSION")));
+pub fn verbose(out: &Output, msg: impl AsRef<str>) {
+    if out.is_verbose() {
+        out.print(&format!("[dim]{}[/]", msg.as_ref()));
+    }
 }
 
-pub fn print_usage(console: &Console) {
-    console.print("[bold]del[/] - Elimina archivos y carpetas de forma segura");
-    console.print("");
-    console.print("[bold]Uso[/]");
-    console.print("  del <archivo/carpeta> ...");
-    console.print("  del --permanent <archivo/carpeta> ...");
-    console.print("  del --restore <N>");
-    console.print("  del undo");
-    console.print("  del --history <filtros>");
-    console.print("  del --clear-history");
-    console.print("");
-    console.print("[bold]Opciones[/]");
-    console.print("  -p, --permanent     Elimina permanentemente con confirmación");
-    console.print("  -r, --restore <N>   Restaura el último elemento o el índice N");
-    console.print("      --restore-to DIR Restaura en una carpeta distinta a la original");
-    console.print("      --history       Muestra el historial de eliminaciones");
-    console.print("      --clear-history Limpia el historial de eliminaciones");
-    console.print("      --dry-run       Simula la acción sin modificar archivos");
-    console.print("      --force, --yes  Omite confirmaciones interactivas");
-    console.print("      --no            Cancela sin preguntar (operaciones con confirmación)");
-    console.print("      --verbose       Muestra detalles adicionales");
-    console.print("      --quiet         Silencia la salida normal");
-    console.print("      --date FECHA    Filtra historial por fecha YYYY-MM-DD o YYYYMMDD");
-    console.print("      --name TEXTO    Filtra historial por nombre o ruta");
-    console.print("      --ext EXT       Filtra historial por extensión");
-    console.print("      --min-size TAM  Filtra historial por tamaño mínimo, ej. 10KB");
-    console.print("      --max-size TAM  Filtra historial por tamaño máximo, ej. 2MB");
-    console.print("      --size TAM      Filtra historial por tamaño exacto");
-    console.print("  -v, --version       Muestra la versión");
-    console.print("  -h, --help          Muestra esta ayuda");
+pub fn show_version(out: &Output) {
+    out.print(&format!("[bold]del[/] v{}", env!("CARGO_PKG_VERSION")));
 }
 
-pub fn show_delete(console: &Console, dest: &Path) {
-    if !is_quiet() {
-        console.print(&format!(
+pub fn print_usage(out: &Output) {
+    out.print("[bold]del[/] - Elimina archivos y carpetas de forma segura");
+    out.print("");
+    out.print("[bold]Uso[/]");
+    out.print("  del [--] <archivo/carpeta> ...");
+    out.print("  del --permanent <archivo/carpeta> ...");
+    out.print("  del --restore <N>");
+    out.print("  del undo");
+    out.print("  del --history <filtros>");
+    out.print("  del --history --export csv|json");
+    out.print("  del --import <archivo>");
+    out.print("  del stats");
+    out.print("  del --clear-history");
+    out.print("");
+    out.print("[bold]Opciones[/]");
+    out.print("  -p, --permanent     Elimina permanentemente con confirmación");
+    out.print("  -r, --restore <N>   Restaura el último elemento o el índice N");
+    out.print("      --restore-to DIR Restaura en una carpeta distinta a la original");
+    out.print("      --history       Muestra el historial de eliminaciones");
+    out.print("      --clear-history Limpia el historial de eliminaciones");
+    out.print("      --dry-run       Simula la acción sin modificar archivos");
+    out.print("      --force, --yes  Omite confirmaciones interactivas");
+    out.print("      --no            Cancela sin preguntar (operaciones con confirmación)");
+    out.print("      --verbose       Muestra detalles adicionales");
+    out.print("      --quiet         Silencia la salida normal");
+    out.print("      --date FECHA    Filtra historial por fecha YYYY-MM-DD o YYYYMMDD");
+    out.print("      --name TEXTO    Filtra historial por nombre o ruta");
+    out.print("      --ext EXT       Filtra historial por extensión");
+    out.print("      --min-size TAM  Filtra historial por tamaño mínimo, ej. 10KB");
+    out.print("      --max-size TAM  Filtra historial por tamaño máximo, ej. 2MB");
+    out.print("      --size TAM      Filtra historial por tamaño exacto");
+    out.print("      --exclude PAT   Excluye objetivos que coincidan con el patrón");
+    out.print("      --max-trash-size TAM  Purga la papelera si supera este tamaño");
+    out.print("      --verify        Verifica la pasada de ceros en borrado permanente");
+    out.print("      --export FMT    Exporta el historial (csv o json)");
+    out.print("      --import FILE   Importa un historial CSV o JSON");
+    out.print("  -v, --version       Muestra la versión");
+    out.print("  -h, --help          Muestra esta ayuda");
+    out.print("");
+    out.print("[yellow]Nota:[/] el borrado permanente sobrescribe archivos pero no garantiza eliminación forense en SSD, APFS/COW, snapshots o hard links; no cruza puntos de montaje.");
+}
+
+pub fn show_delete(out: &Output, dest: &Path) {
+    if !out.is_quiet() {
+        out.print(&format!(
             "[bold green]✓[/] Movido a la papelera: {}",
             dest.display()
         ));
     }
 }
 
-pub fn show_restore(console: &Console, dest: &Path) {
-    if !is_quiet() {
-        console.print(&format!(
+pub fn show_restore(out: &Output, dest: &Path) {
+    if !out.is_quiet() {
+        out.print(&format!(
             "[bold green]✓[/] Restaurado en: {}",
             dest.display()
         ));
     }
 }
 
-pub fn show_permanent_delete(console: &Console, path: &Path) {
-    if !is_quiet() {
-        console.print(&format!(
+pub fn show_permanent_delete(out: &Output, path: &Path) {
+    if !out.is_quiet() {
+        out.print(&format!(
             "[bold green]✓[/] Eliminado permanentemente: {}",
             path.display()
         ));
     }
 }
 
-pub fn show_dry_run_delete(console: &Console, source: &Path, dest: &Path) {
-    if !is_quiet() {
-        console.print(&format!(
+pub fn show_dry_run_delete(out: &Output, source: &Path, dest: &Path) {
+    if !out.is_quiet() {
+        out.print(&format!(
             "[bold cyan]Simulación[/] Se movería a la papelera: {} -> {}",
             source.display(),
             dest.display()
@@ -109,18 +149,18 @@ pub fn show_dry_run_delete(console: &Console, source: &Path, dest: &Path) {
     }
 }
 
-pub fn show_dry_run_permanent(console: &Console, path: &Path) {
-    if !is_quiet() {
-        console.print(&format!(
+pub fn show_dry_run_permanent(out: &Output, path: &Path) {
+    if !out.is_quiet() {
+        out.print(&format!(
             "[bold cyan]Simulación[/] Se eliminaría permanentemente: {}",
             path.display()
         ));
     }
 }
 
-pub fn show_dry_run_restore(console: &Console, source: &Path, dest: &Path) {
-    if !is_quiet() {
-        console.print(&format!(
+pub fn show_dry_run_restore(out: &Output, source: &Path, dest: &Path) {
+    if !out.is_quiet() {
+        out.print(&format!(
             "[bold cyan]Simulación[/] Se restauraría: {} -> {}",
             source.display(),
             dest.display()
@@ -128,9 +168,9 @@ pub fn show_dry_run_restore(console: &Console, source: &Path, dest: &Path) {
     }
 }
 
-pub fn show_dry_run_clear_history(console: &Console, count: usize) {
-    if !is_quiet() {
-        console.print(&format!(
+pub fn show_dry_run_clear_history(out: &Output, count: usize) {
+    if !out.is_quiet() {
+        out.print(&format!(
             "[bold cyan]Simulación[/] Se limpiarían {} entradas del historial",
             count
         ));
@@ -138,8 +178,9 @@ pub fn show_dry_run_clear_history(console: &Console, count: usize) {
 }
 
 pub fn show_history(
-    console: &Console,
+    out: &Output,
     entries: &[domain::HistoryEntry],
+    indices: &[usize],
     pruned: usize,
     dry_run: bool,
 ) {
@@ -147,27 +188,27 @@ pub fn show_history(
         if pruned > 0 {
             if dry_run {
                 warn(
-                    console,
+                    out,
                     "No hay historial activo (entradas obsoletas detectadas; no se modificó el historial)",
                 );
             } else {
                 warn(
-                    console,
+                    out,
                     "No hay historial de eliminaciones (entradas obsoletas eliminadas)",
                 );
             }
         } else {
-            show_no_history(console);
+            show_no_history(out);
         }
         return;
     }
 
     let mut table = Table::new()
-        .title("Historial de eliminaciones")
+        .title(out.t("Historial de eliminaciones"))
         .with_column(Column::new("#"))
-        .with_column(Column::new("Archivo"))
-        .with_column(Column::new("Fecha"))
-        .with_column(Column::new("Tamaño").justify(JustifyMethod::Right));
+        .with_column(Column::new(out.t("Archivo")))
+        .with_column(Column::new(out.t("Fecha")))
+        .with_column(Column::new(out.t("Tamaño")).justify(JustifyMethod::Right));
 
     for (i, entry) in entries.iter().enumerate() {
         let ts = &entry.timestamp;
@@ -185,7 +226,7 @@ pub fn show_history(
             ts.clone()
         };
         let size_str = domain::format_size(entry.size);
-        let idx_str = (i + 1).to_string();
+        let idx_str = (indices.get(i).copied().unwrap_or(i) + 1).to_string();
         table.add_row_cells([
             idx_str.as_str(),
             entry.original_path.as_str(),
@@ -194,27 +235,27 @@ pub fn show_history(
         ]);
     }
 
-    console.print_renderable(&table);
+    out.console.print_renderable(&table);
 
-    show_history_pruned_warning(console, pruned, dry_run);
+    show_history_pruned_warning(out, pruned, dry_run);
 }
 
-pub fn show_no_history(console: &Console) {
-    console.print("[yellow]⚠[/] No hay historial de eliminaciones");
+pub fn show_no_history(out: &Output) {
+    out.print("[yellow]⚠[/] No hay historial de eliminaciones");
 }
 
-pub fn show_no_history_matches(console: &Console) {
-    console.print("[yellow]⚠[/] No hay entradas que coincidan con los filtros");
+pub fn show_no_history_matches(out: &Output) {
+    out.print("[yellow]⚠[/] No hay entradas que coincidan con los filtros");
 }
 
-pub fn show_history_pruned_warning(console: &Console, pruned: usize, dry_run: bool) {
+pub fn show_history_pruned_warning(out: &Output, pruned: usize, dry_run: bool) {
     if pruned == 0 {
         return;
     }
 
     if dry_run {
         warn(
-            console,
+            out,
             format!(
                 "{} entradas obsoletas detectadas (no eliminadas por --dry-run)",
                 pruned
@@ -222,20 +263,20 @@ pub fn show_history_pruned_warning(console: &Console, pruned: usize, dry_run: bo
         );
     } else {
         warn(
-            console,
+            out,
             format!("{} entradas obsoletas eliminadas del historial", pruned),
         );
     }
 }
 
-pub fn show_history_cleared(console: &Console) {
-    if !is_quiet() {
-        console.print("[bold green]✓[/] Historial eliminado");
+pub fn show_history_cleared(out: &Output) {
+    if !out.is_quiet() {
+        out.print("[bold green]✓[/] Historial eliminado");
     }
 }
 
-pub fn show_summary(console: &Console, summary: &Summary) {
-    if is_quiet() || !summary.has_work() {
+pub fn show_summary(out: &Output, summary: &Summary) {
+    if out.is_quiet() || !summary.has_work() {
         return;
     }
 
@@ -272,72 +313,212 @@ pub fn show_summary(console: &Console, summary: &Summary) {
         ));
     }
 
-    let content = lines.join("\n");
+    let content = crate::i18n::translate(out.lang, &lines.join("\n"));
     let rich_content = markup::render_or_plain(&content);
-    let panel = Panel::from_rich_text(&rich_content, usize::MAX).title("Resumen de acciones");
-    console.print_renderable(&panel);
+    let panel =
+        Panel::from_rich_text(&rich_content, usize::MAX).title(out.t("Resumen de acciones"));
+    out.console.print_renderable(&panel);
 }
 
-pub fn show_no_archives(console: &Console) {
-    console.print("[yellow]⚠[/] No hay archivos para restaurar");
+pub fn show_stats(out: &Output, stats: &domain::UsageStats) {
+    if stats.count == 0 {
+        show_no_history(out);
+        return;
+    }
+    out.print("[bold]Estadísticas del historial[/]");
+    out.print(&format!("  Entradas: {}", stats.count));
+    out.console.print(&format!(
+        "  Espacio total: {}",
+        domain::format_size(stats.total_size)
+    ));
+    if let (Some(first), Some(last)) = (&stats.first_timestamp, &stats.last_timestamp) {
+        out.console
+            .print(&format!("  Rango: {} -> {}", first, last));
+    }
+    if stats.by_month.len() > 1 {
+        out.print("  Por mes:");
+        for (month, count, size) in &stats.by_month {
+            out.print(&format!(
+                "    {}: {} entradas, {}",
+                month,
+                count,
+                domain::format_size(*size)
+            ));
+        }
+    }
 }
 
-pub fn show_permanent_warning(console: &Console, path: impl AsRef<Path>) {
-    warn(console, "Esta acción no se puede deshacer");
+pub fn show_purge(out: &Output, outcome: &crate::trash::PurgeOutcome) {
+    if outcome.entries.is_empty() {
+        return;
+    }
+    if !out.is_quiet() {
+        out.print(&format!(
+            "[yellow]⚠[/] Papelera purgada: {} entradas eliminadas, {} liberados",
+            outcome.entries.len(),
+            domain::format_size(outcome.freed)
+        ));
+        for entry in &outcome.entries {
+            out.print(&format!("  - {}", entry.original_path));
+        }
+    }
+}
+
+pub fn show_dry_run_purge(out: &Output, outcome: &crate::trash::PurgeOutcome) {
+    if outcome.entries.is_empty() || out.is_quiet() {
+        return;
+    }
+    out.print(&format!(
+        "[bold cyan]Simulación[/] Se purgarían {} entradas antiguas, {} liberados",
+        outcome.entries.len(),
+        domain::format_size(outcome.freed)
+    ));
+    for entry in &outcome.entries {
+        out.print(&format!("  - {}", entry.original_path));
+    }
+}
+
+pub fn print_export(_out: &Output, content: &str) {
+    print!("{}", content);
+    let _ = io::stdout().flush();
+}
+
+pub fn show_imported(out: &Output, count: usize) {
+    if !out.is_quiet() {
+        out.console.print(&format!(
+            "[bold green]✓[/] Importadas {} entradas del historial",
+            count
+        ));
+    }
+}
+
+pub fn show_no_archives(out: &Output) {
+    out.print("[yellow]⚠[/] No hay archivos para restaurar");
+}
+
+pub fn show_permanent_warning(out: &Output, path: impl AsRef<Path>, last: Option<bool>) {
+    warn(out, "Esta acción no se puede deshacer");
     print!(
-        "¿Está seguro de que desea eliminar permanentemente '{}'? (s/n): ",
-        path.as_ref().display()
+        "¿Está seguro de que desea eliminar permanentemente '{}'? (s/n){}: ",
+        path.as_ref().display(),
+        last_choice_suffix(last)
     );
     let _ = io::stdout().flush();
 }
 
-pub fn show_clear_history_warning(console: &Console) {
-    warn(console, "Se eliminará todo el historial de eliminaciones");
-    print!("¿Está seguro? (s/n): ");
+pub fn show_clear_history_warning(out: &Output, last: Option<bool>) {
+    warn(out, "Se eliminará todo el historial de eliminaciones");
+    print!("¿Está seguro? (s/n){}: ", last_choice_suffix(last));
     let _ = io::stdout().flush();
 }
 
-pub fn show_force_confirmation_skipped(console: &Console) {
-    if !is_quiet() {
-        warn(console, "Confirmación omitida por --force/--yes");
+fn last_choice_suffix(last: Option<bool>) -> &'static str {
+    match last {
+        Some(true) => " [última elección: s]",
+        Some(false) => " [última elección: n]",
+        None => "",
     }
 }
 
-pub fn show_no_flag_cancelled(console: &Console) {
-    if !is_quiet() {
-        warn(console, "Operación cancelada por --no");
+pub fn read_last_choice(path: &Path) -> Option<bool> {
+    fs::read_to_string(path)
+        .ok()
+        .map(|value| value.trim().eq_ignore_ascii_case("s"))
+}
+
+pub fn write_last_choice(path: &Path, choice: bool) {
+    let _ = fs::write(path, if choice { "s\n" } else { "n\n" });
+}
+
+pub fn parse_restore_selection(input: &str, count: usize) -> Result<Option<usize>, ()> {
+    let trimmed = input.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("c")
+        || trimmed.eq_ignore_ascii_case("cancelar")
+    {
+        return Ok(None);
+    }
+    match trimmed.parse::<usize>() {
+        Ok(n) if n >= 1 && n <= count => Ok(Some(n - 1)),
+        _ => Err(()),
     }
 }
 
-pub fn confirm(console: &Console) -> Result<bool, Error> {
+pub fn prompt_restore_selector(
+    out: &Output,
+    entries: &[domain::HistoryEntry],
+) -> Result<Option<usize>, Error> {
+    out.print("[bold]Elige el elemento a restaurar[/]");
+    for (i, entry) in entries.iter().enumerate() {
+        out.print(&format!(
+            "  {}. {} ({}, {})",
+            i + 1,
+            entry.file_name,
+            entry.timestamp,
+            domain::format_size(entry.size)
+        ));
+    }
+    loop {
+        print!("Número a restaurar (Enter/c para cancelar): ");
+        let _ = io::stdout().flush();
+        let mut input = String::new();
+        let bytes = io::stdin().read_line(&mut input)?;
+        if bytes == 0 {
+            warn(out, "Operación cancelada");
+            return Ok(None);
+        }
+        match parse_restore_selection(&input, entries.len()) {
+            Ok(Some(index)) => return Ok(Some(index)),
+            Ok(None) => {
+                warn(out, "Operación cancelada");
+                return Ok(None);
+            }
+            Err(()) => error(out, "Selección inválida"),
+        }
+    }
+}
+
+pub fn show_force_confirmation_skipped(out: &Output) {
+    if !out.is_quiet() {
+        warn(out, "Confirmación omitida por --force/--yes");
+    }
+}
+
+pub fn show_no_flag_cancelled(out: &Output) {
+    if !out.is_quiet() {
+        warn(out, "Operación cancelada por --no");
+    }
+}
+
+pub fn confirm(out: &Output) -> Result<bool, Error> {
     let mut input = String::new();
     io::stdin().read_line(&mut input)?;
     let confirm = input.trim().eq_ignore_ascii_case("s");
     if !confirm {
-        warn(console, "Operación cancelada");
+        warn(out, "Operación cancelada");
     }
     Ok(confirm)
 }
 
-pub fn error(console: &Console, msg: impl AsRef<str>) {
-    console.print(&format!("[bold red]✗[/] {}", msg.as_ref()));
+pub fn error(out: &Output, msg: impl AsRef<str>) {
+    out.print(&format!("[bold red]✗[/] {}", msg.as_ref()));
 }
 
-pub fn warn(console: &Console, msg: impl AsRef<str>) {
-    if !is_quiet() {
-        console.print(&format!("[yellow]⚠[/] {}", msg.as_ref()));
+pub fn warn(out: &Output, msg: impl AsRef<str>) {
+    if !out.is_quiet() {
+        out.print(&format!("[yellow]⚠[/] {}", msg.as_ref()));
     }
 }
 
-pub fn unknown_flag_with_suggestion(console: &Console, unknown: &str, suggestion: &str) {
-    console.print(&format!(
+pub fn unknown_flag_with_suggestion(out: &Output, unknown: &str, suggestion: &str) {
+    out.print(&format!(
         "[bold red]✗[/] Opción desconocida: '{}'. ¿Quizás quiso decir '{}'?",
         unknown, suggestion
     ));
 }
 
-pub fn unknown_flag(console: &Console, flag: &str) {
-    console.print(&format!("[bold red]✗[/] Opción desconocida: '{}'", flag));
+pub fn unknown_flag(out: &Output, flag: &str) {
+    out.print(&format!("[bold red]✗[/] Opción desconocida: '{}'", flag));
 }
 
 pub struct Spinner {
@@ -371,5 +552,37 @@ impl Spinner {
 
     pub fn finish(self) {
         eprintln!();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_restore_selection() {
+        assert_eq!(parse_restore_selection("1", 3), Ok(Some(0)));
+        assert_eq!(parse_restore_selection("3", 3), Ok(Some(2)));
+        assert_eq!(parse_restore_selection("0", 3), Err(()));
+        assert_eq!(parse_restore_selection("4", 3), Err(()));
+        assert_eq!(parse_restore_selection("abc", 3), Err(()));
+        assert_eq!(parse_restore_selection("", 3), Ok(None));
+        assert_eq!(parse_restore_selection("c", 3), Ok(None));
+    }
+
+    #[test]
+    fn test_last_choice_roundtrip() {
+        let path =
+            std::env::temp_dir().join(format!("del_test_last_choice_{}", std::process::id()));
+        let _ = fs::remove_file(&path);
+        assert_eq!(read_last_choice(&path), None);
+
+        write_last_choice(&path, true);
+        assert_eq!(read_last_choice(&path), Some(true));
+
+        write_last_choice(&path, false);
+        assert_eq!(read_last_choice(&path), Some(false));
+
+        let _ = fs::remove_file(&path);
     }
 }

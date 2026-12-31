@@ -78,6 +78,26 @@ Borrar de forma permanente y segura un archivo (requiere confirmación):
 
 ```bash
 del -p sensible.log
+del -p --verify sensible.log
+```
+
+> El borrado permanente sobrescribe el contenido con ceros y pasadas aleatorias, pero no garantiza eliminación forense en SSD, sistemas copy-on-write (APFS/Btrfs), snapshots o hard links. Tampoco atraviesa puntos de montaje durante el borrado recursivo.
+
+Patrones, exclusiones y límite de papelera:
+
+```bash
+del "*.log" --exclude importante.log
+del './archivo' --max-trash-size 100MB --dry-run
+```
+
+Estadísticas, exportar/importar historial y traducción:
+
+```bash
+del stats
+del --history --export csv
+del --history --export json
+del --import historial.json
+DEL_LANG=en del --help
 ```
 
 Mostrar ayuda:
