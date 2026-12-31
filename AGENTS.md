@@ -4,7 +4,9 @@ Single Rust binary crate (edition 2024). No workspace, no lib.rs, no integration
 
 ## Versioning and releases
 
-Every change requires a version bump in `Cargo.toml` (and `Cargo.lock`) plus a published tag and GitHub release. While on 0.x: breaking changes or new features bump the minor version, fixes bump patch. Any CLI flag/behavior change that can break existing usage is treated as breaking. Release with `git tag vX.Y.Z && git push origin vX.Y.Z` and `gh release create vX.Y.Z -R jyhro/Del --title "vX.Y.Z" --notes-file <file>` using `.github/RELEASE_TEMPLATE.md`.
+Version bumps, tags and GitHub releases are only for structural changes, new features or code improvements/fixes. Documentation-only changes (README, banner, ficha técnica, issues, comments) do not bump the version and do not create a tag or release; commit them with a `docs:` prefix.
+
+While on 0.x: breaking changes or new features bump the minor version, fixes bump patch. Any CLI flag/behavior change that can break existing usage is treated as breaking. Code/config releases use `git tag vX.Y.Z && git push origin vX.Y.Z` and `gh release create vX.Y.Z -R jyhro/Del --title "vX.Y.Z" --notes-file <file>` with `.github/RELEASE_TEMPLATE.md`.
 
 ## Templates and conventions
 

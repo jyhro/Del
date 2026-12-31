@@ -3,7 +3,7 @@
 ## Identidad
 
 - Nombre del binario y del crate: `del`
-- Versión de referencia: `0.5.2`
+- Versión de referencia (última con cambios de código): `0.5.7`
 - Lenguaje: Rust, edition 2024
 - Licencia: MIT
 - Repositorio: https://github.com/jyhro/Del
@@ -67,7 +67,8 @@ No hay otros idiomas planificados por ahora. La issue #47 concentra el catálogo
 
 - `cargo test`: 102 tests unitarios y 4 de integración.
 - `cargo clippy --all-targets -- -D warnings` y `cargo fmt --check` en CI.
-- Cada cambio sube versión en `Cargo.toml`, crea tag `vX.Y.Z` y publica release en GitHub.
+- Solo los cambios estructurales, features y mejoras de código suben versión en `Cargo.toml`, crean tag `vX.Y.Z` y publican release en GitHub.
+- Los cambios solo de documentación (README, banner, ficha, issues, comentarios) no cambian la versión ni crean tag/release.
 - En 0.x, un cambio incompatible o una funcionalidad nueva sube el minor; un fix sube el patch.
 
 ## Riesgos y límites conocidos
