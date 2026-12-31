@@ -124,6 +124,10 @@ Este proyecto no está publicado en crates.io: el crate `del` pertenece a Sauers
 
 Basado en [`del` / SauersML/rm](https://github.com/SauersML/rm), publicado bajo licencia MIT.
 
+## Ficha técnica y roadmap
+
+Ver [`docs/FICHA_TECNICA.md`](docs/FICHA_TECNICA.md) para arquitectura, almacenamiento, riesgos conocidos y próximos cambios.
+
 ## Cómo funciona (resumen)
 
 - Directorio de la papelera (dependiente de la plataforma): los archivos se mueven aquí en lugar de eliminarse.
