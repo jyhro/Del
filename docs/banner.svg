@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-labelledby="title desc">
+  <title id="title">del</title>
+  <desc id="desc">CLI para eliminar archivos de forma segura con papelera, historial y restauración</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="55%" stop-color="#111827"/>
+      <stop offset="100%" stop-color="#1e1b4b"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#60a5fa"/>
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="12" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="320" rx="24" fill="url(#bg)"/>
+  <circle cx="1040" cy="70" r="150" fill="#4f46e5" opacity="0.18"/>
+  <circle cx="1120" cy="270" r="110" fill="#10b981" opacity="0.14"/>
+  <circle cx="180" cy="300" r="90" fill="#3b82f6" opacity="0.10"/>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+    <text x="64" y="76" fill="#94a3b8" font-size="18" letter-spacing="4">CLI DE BORRADO SEGURO</text>
+    <text x="60" y="176" fill="url(#accent)" font-size="112" font-weight="700" filter="url(#glow)">del</text>
+    <text x="64" y="226" fill="#e2e8f0" font-size="24">Papelera, historial y restauración.</text>
+    <text x="64" y="258" fill="#94a3b8" font-size="18">Borrado permanente con sobrescritura y verificación opcional.</text>
+  </g>
+
+  <g font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="600">
+    <rect x="700" y="120" width="118" height="36" rx="18" fill="#0b1220" stroke="#34d399" stroke-opacity="0.55"/>
+    <text x="759" y="143" text-anchor="middle" fill="#6ee7b7">Linux</text>
+
+    <rect x="830" y="120" width="130" height="36" rx="18" fill="#0b1220" stroke="#60a5fa" stroke-opacity="0.55"/>
+    <text x="895" y="143" text-anchor="middle" fill="#93c5fd">macOS</text>
+
+    <rect x="972" y="120" width="146" height="36" rx="18" fill="#0b1220" stroke="#a78bfa" stroke-opacity="0.55"/>
+    <text x="1045" y="143" text-anchor="middle" fill="#c4b5fd">Windows</text>
+
+    <rect x="700" y="172" width="72" height="32" rx="16" fill="#111827" stroke="#334155"/>
+    <text x="736" y="193" text-anchor="middle" fill="#cbd5e1">MIT</text>
+
+    <rect x="784" y="172" width="110" height="32" rx="16" fill="#111827" stroke="#334155"/>
+    <text x="839" y="193" text-anchor="middle" fill="#cbd5e1">Rust 2024</text>
+
+    <rect x="906" y="172" width="118" height="32" rx="16" fill="#111827" stroke="#334155"/>
+    <text x="965" y="193" text-anchor="middle" fill="#cbd5e1">CI 3 SO</text>
+  </g>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15">
+    <rect x="64" y="278" width="1072" height="1" fill="#334155"/>
+    <text x="64" y="304" fill="#64748b">$ del archivo.txt</text>
+    <text x="240" y="304" fill="#34d399">✓ movido a la papelera</text>
+    <text x="700" y="304" fill="#64748b">$ del undo</text>
+    <text x="800" y="304" fill="#60a5fa">✓ restaurado</text>
+  </g>
+</svg>

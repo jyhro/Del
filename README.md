@@ -1,110 +1,30 @@
+<p align="center">
+  <img src="docs/banner.svg" alt="del — CLI de borrado seguro con papelera, historial y restauración" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/jyhro/Del/releases/latest"><img src="https://img.shields.io/github/v/release/jyhro/Del?label=release" alt="Último release"></a>
+  <a href="https://github.com/jyhro/Del/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/jyhro/Del/ci.yml?label=CI" alt="Estado de CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="Licencia MIT"></a>
+  <img src="https://img.shields.io/badge/Rust-2024-orange" alt="Rust edition 2024">
+</p>
+
 # del
 
-Un CLI pequeño y multiplataforma para eliminar archivos de forma más segura en Unix/macOS y Windows.
+`del` es una herramienta de línea de comandos para eliminar archivos y carpetas sin perder la opción de recuperarlos. Por defecto manda los elementos a la papelera y guarda un historial; cuando hace falta borrar de verdad, ofrece sobrescritura con verificación opcional.
 
-Objetivos principales: mover archivos a una papelera local, llevar un historial para restauraciones sencillas y ofrecer una opción de borrado permanente y seguro.
+Funciona en Linux, macOS y Windows.
 
-## Puntos destacados
+## Qué incluye
 
-- Papelera local en vez de borrado inmediato e irreversible
-- Restaurar por índice de historial o restaurar la eliminación más reciente
-- Registrar timestamps y tamaños en un archivo de historial compacto
-- Opción de sobrescritura segura (`-p`) para borrados irreversibles
-- Modo simulación (`--dry-run`) para previsualizar acciones sin tocar archivos
-- Salida de terminal amigable mediante `rich_rust`
-
-## Ejemplos rápidos
-
-Eliminar un solo archivo a la papelera:
-
-```bash
-del archivo.txt
-```
-
-Eliminar varios archivos o directorios:
-
-```bash
-del archivo1.txt archivo2.txt mi_carpeta/
-```
-
-Simular una eliminación sin mover ni borrar archivos:
-
-```bash
-del --dry-run archivo.txt
-```
-
-Restaurar la última entrada eliminada:
-
-```bash
-del -r
-```
-
-Restaurar una entrada específica del historial (índice 1-based):
-
-```bash
-del -r 3
-```
-
-Atajo para restaurar la última eliminación, o restaurarla en otra carpeta:
-
-```bash
-del undo
-del undo --restore-to ./recuperados
-```
-
-Omitir o forzar la cancelación de confirmaciones, y ajustar el detalle de salida:
-
-```bash
-del -p --yes archivo.txt
-del --clear-history --no
-del --verbose archivo.txt
-del --quiet archivo.txt
-```
-
-Listar el historial y metadatos:
-
-```bash
-del --history
-```
-
-Buscar en el historial con filtros combinables:
-
-```bash
-del --history --name reporte --ext pdf
-del --history --date 2026-01-31 --min-size 10KB --max-size 2MB
-```
-
-Borrar de forma permanente y segura un archivo (requiere confirmación):
-
-```bash
-del -p sensible.log
-del -p --verify sensible.log
-```
-
-> El borrado permanente sobrescribe el contenido con ceros y pasadas aleatorias, pero no garantiza eliminación forense en SSD, sistemas copy-on-write (APFS/Btrfs), snapshots o hard links. Tampoco atraviesa puntos de montaje durante el borrado recursivo.
-
-Patrones, exclusiones y límite de papelera:
-
-```bash
-del "*.log" --exclude importante.log
-del './archivo' --max-trash-size 100MB --dry-run
-```
-
-Estadísticas, exportar/importar historial y traducción:
-
-```bash
-del stats
-del --history --export csv
-del --history --export json
-del --import historial.json
-DEL_LANG=en del --help
-```
-
-Mostrar ayuda:
-
-```bash
-del --help
-```
+- Papelera nativa en macOS (`~/.Trash`) y estructura freedesktop en Linux (`Trash/files` + `Trash/info`). En Windows usa una carpeta propia por ahora.
+- Restauración por índice, restauración de la última eliminación con `del undo` y restauración en otra carpeta con `--restore-to`.
+- Historial con filtros por fecha, nombre, extensión y tamaño.
+- Exportación e importación del historial en CSV o JSON.
+- Patrones glob, `--exclude`, límite de papelera con purga LRU y estadísticas con `del stats`.
+- Borrado permanente con pasada de ceros, pasadas aleatorias, `--verify` y bloqueo de puntos de montaje.
+- Modo simulación (`--dry-run`), salida detallada o silenciosa (`--verbose` / `--quiet`) y confirmaciones `--yes` / `--no`.
+- Interfaz en español por defecto; inglés básico con `DEL_LANG=en`.
 
 ## Instalación
 
@@ -118,89 +38,158 @@ cd Del
 ./install.ps1         # Windows (PowerShell)
 ```
 
-Este proyecto no está publicado en crates.io: el crate `del` pertenece a SauersML, el proyecto original en el que está basado este fork.
+Este proyecto no está publicado en crates.io. El crate `del` pertenece a [SauersML/rm](https://github.com/SauersML/rm), el proyecto original en el que está basado este fork.
 
-## Créditos
+## Uso rápido
 
-Basado en [`del` / SauersML/rm](https://github.com/SauersML/rm), publicado bajo licencia MIT.
+Eliminar a la papelera:
 
-## Ficha técnica y roadmap
+```bash
+del archivo.txt
+del archivo1.txt archivo2.txt mi_carpeta/
+```
 
-Ver [`docs/FICHA_TECNICA.md`](docs/FICHA_TECNICA.md) para arquitectura, almacenamiento, riesgos conocidos y próximos cambios.
+Simular antes de ejecutar:
 
-## Cómo funciona (resumen)
+```bash
+del --dry-run archivo.txt
+```
 
-- Directorio de la papelera (dependiente de la plataforma): los archivos se mueven aquí en lugar de eliminarse.
-- Los archivos se renombran con un sufijo de timestamp para evitar colisiones.
-- Un archivo de historial compacto y delimitado por tuberías registra: `original_path|file_name|trash_path|timestamp|size`.
+Restaurar:
 
-Valores por plataforma:
+```bash
+del -r                 # última eliminación
+del -r 3               # entrada 3 del historial
+del undo               # atajo para la última
+del undo --restore-to ./recuperados
+```
 
-- Unix/macOS: Papelera `~/.local/share/Trash` — Historial `~/.local/share/del_history`
-- Windows: Papelera `%USERPROFILE%\AppData\Local\Temp\Trash` — Historial `%USERPROFILE%\AppData\Local\del_history`
+Ver y filtrar el historial:
+
+```bash
+del --history
+del --history --name reporte --ext pdf
+del --history --date 2026-01-31 --min-size 10KB --max-size 2MB
+```
+
+Exportar, importar y ver estadísticas:
+
+```bash
+del --history --export csv
+del --history --export json
+del --import historial.json
+del stats
+```
+
+Patrones, exclusiones y límite de papelera:
+
+```bash
+del "*.log" --exclude importante.log
+del archivo.txt --max-trash-size 100MB
+del archivo.txt --max-trash-size 100MB --dry-run
+```
+
+Borrado permanente:
+
+```bash
+del -p sensible.log
+del -p --verify sensible.log
+```
+
+También acepta `--` para nombres que empiezan con `-`:
+
+```bash
+del -- -archivo-raro.txt
+```
+
+### Confirmaciones y salida
+
+```bash
+del -p --yes archivo.txt       # omite confirmación
+del --clear-history --no       # cancela sin preguntar
+del --verbose archivo.txt
+del --quiet archivo.txt
+DEL_LANG=en del --help
+```
+
+## Cómo funciona
+
+Al eliminar, el archivo se renombra con un sufijo de timestamp y se mueve a la papelera. El historial guarda ruta original, nombre, ruta en papelera, timestamp y tamaño.
+
+El formato actual del historial empieza con `v2|` y escapa `%`, `|`, saltos de línea y retorno de carro. Las entradas anteriores sin prefijo se siguen leyendo.
+
+Ubicaciones por plataforma:
+
+| Plataforma | Papelera | Historial |
+| --- | --- | --- |
+| macOS | `~/.Trash` | `~/.local/share/del_history` |
+| Linux | `$XDG_DATA_HOME/Trash/files` (o `~/.local/share/Trash/files`) | `$XDG_DATA_HOME/del_history` |
+| Windows | `%USERPROFILE%\AppData\Local\Temp\Trash` | `%USERPROFILE%\AppData\Local\del_history` |
 
 ### Borrado permanente (`-p`)
 
-El borrado permanente realiza los siguientes pasos (comportamiento seguro por defecto):
+El borrado permanente hace, por defecto:
 
-1. Pase XOR en memoria usando randomness de `OsRng` (ofuscación en RAM)
-2. Dos pasadas de sobrescritura con datos criptográficamente aleatorios sobre el contenido del fichero
-3. Eliminación del fichero del disco
+1. XOR en memoria con bytes de `OsRng`.
+2. Una pasada de ceros (verificable con `--verify`).
+3. Dos pasadas de sobrescritura con datos aleatorios.
+4. Eliminación del archivo.
 
-Los archivos de longitud cero se eliminan directamente sin sobrescritura. Los directorios se procesan recursivamente y cada archivo se borra individualmente.
+Los archivos vacíos se eliminan sin sobrescritura. Los directorios se recorren recursivamente sin cruzar puntos de montaje.
+
+> El borrado permanente sobrescribe el contenido, pero no garantiza eliminación forense en SSD, sistemas copy-on-write (APFS/Btrfs), snapshots o hard links.
+
+## Idiomas
+
+| Idioma | Código | Estado | Cobertura actual | Objetivo |
+| --- | --- | --- | --- | --- |
+| Español | `es` | Soportado, default | 100% | 100% |
+| Inglés | `en` | Soportado, parcial | ≈70% estimado | 100% (#47) |
+| Portugués | `pt` | Planificado | 0% | 100% (#47) |
+
+La cobertura y los próximos idiomas se detallan en [docs/FICHA_TECNICA.md](docs/FICHA_TECNICA.md).
 
 ## Estructura del proyecto
 
 ```txt
 src/
-├── main.rs        # Punto de entrada y wiring (Console + Summary lifecycle)
-├── domain.rs      # Tipos de dominio, errores, contadores Summary
-├── output.rs      # Salida en terminal y prompts (UI en español)
-├── cli.rs         # Parseo de argumentos → `Command` enum
-├── history.rs     # Lectura y escritura del historial
-├── trash.rs       # Mover/restaurar desde la papelera
-└── permanent.rs   # Lógica de sobrescritura segura y eliminación
+├── main.rs        # Entrada, rutas por plataforma y orquestación
+├── cli.rs         # Parseo de argumentos, globs y Command
+├── domain.rs      # Tipos de dominio, errores, Summary y estadísticas
+├── history.rs     # Historial con lock y escritura atómica
+├── trash.rs       # Papelera, restauración, purga y trashinfo
+├── permanent.rs   # Sobrescritura y borrado permanente
+├── backup.rs      # Exportación/importación CSV y JSON
+├── i18n.rs        # Capa de traducción ES/EN
+└── output.rs      # Salida en terminal, prompts y verbosidad
 ```
 
-Nota de diseño: la lógica de negocio nunca lee stdin ni imprime directamente — `output.rs` gestiona toda la E/S y el formateo.
+La lógica de negocio no imprime ni lee stdin. `output.rs` concentra la presentación.
 
 ## Desarrollo
 
-Compilar y ejecutar localmente:
-
 ```bash
-cargo build           # compilación en modo debug
-cargo build --release # compilación en modo release
-cargo run -- <args>   # ejecutar la CLI
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test                     # 102 unitarios + 4 de integración
+cargo test --test cli_smoke    # smoke tests de la CLI
+cargo build --release
 ```
 
-Ejecutar tests:
+La CI corre en Ubuntu, macOS y Windows. Las pruebas de integración usan un `HOME`/`USERPROFILE` temporal y no tocan la papelera real.
 
-```bash
-cargo test            # ejecutar pruebas unitarias (inline)
-cargo test <nombre>   # ejecutar una sola prueba por nombre
-```
+## Documentación
 
-## Contribuir
-
-Las contribuciones son bienvenidas. Consulta las guías de contribución para flujo de trabajo y estilo:
-
-- [Guía de contribución (EN)](docs/en/CONTRIBUTING.md)
-- [Guía de contribución (ES)](docs/es/CONTRIBUTING.md)
-
-Cuando agregues funciones que cambien textos visibles por el usuario, ten en cuenta que este proyecto usa actualmente cadenas de UI en español en `output.rs`.
-
-## Hoja de ruta e incidencias
-
-Consulta la documentación en [docs/README.md](docs/README.md) para guías, hoja de ruta e instrucciones para reportar issues.
-
-**Documentación:** [docs/README.md](docs/README.md)
+- [Ficha técnica y roadmap](docs/FICHA_TECNICA.md)
+- [Documentación general](docs/README.md)
+- [Guía de contribución (ES)](docs/es/CONTRIBUTING.md) · [English](docs/en/CONTRIBUTING.md)
+- [Issues abiertos](https://github.com/jyhro/Del/issues)
 
 ## Licencia
 
-Este proyecto está bajo la licencia MIT — ver [LICENSE](LICENSE).
+MIT. Ver [LICENSE](LICENSE).
 
-## Agradecimientos
+## Créditos
 
-- `rich_rust` para el formateo en terminal
-- Inspiración: flujos de trabajo tradicionales de papelera y restauración
+- Basado en [`del` / SauersML/rm](https://github.com/SauersML/rm), publicado bajo licencia MIT.
+- Formateo de terminal con [`rich_rust`](https://crates.io/crates/rich_rust).
