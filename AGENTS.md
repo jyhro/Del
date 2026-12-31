@@ -2,6 +2,10 @@
 
 Single Rust binary crate (edition 2024). No workspace, no lib.rs, no integration tests.
 
+## Versioning
+
+Bump `version` in `Cargo.toml` (and `Cargo.lock`) for every large change. While on 0.x: breaking changes bump the minor version, new features bump minor, fixes bump patch. Any CLI flag/behavior change that can break existing usage is treated as breaking.
+
 ## Module structure
 
 ```txt
