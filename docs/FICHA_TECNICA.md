@@ -3,7 +3,7 @@
 ## Identidad
 
 - Nombre del binario y del crate: `del`
-- Versión de referencia: `0.5.1`
+- Versión de referencia: `0.5.2`
 - Lenguaje: Rust, edition 2024
 - Licencia: MIT
 - Repositorio: https://github.com/jyhro/Del
@@ -50,6 +50,18 @@ El historial nuevo empieza con `v2|` y escapa `%`, `|`, saltos de línea y retor
 - Patrones glob, `--exclude`, confirmaciones `--yes`/`--no` y recordatorio de la última respuesta.
 - Salida con `--verbose`/`--quiet` sin estado global y textos en español o inglés básico.
 - CI en Ubuntu, macOS y Windows con `fmt`, `clippy -D warnings`, tests unitarios y smoke tests de integración.
+
+## Idiomas y cobertura
+
+La cobertura es el porcentaje de textos visibles cubiertos por el catálogo de traducciones. El español es la referencia y el inglés usa por ahora reemplazo de frases.
+
+| Idioma | Código | Estado | Cobertura actual | Objetivo | Issue |
+| --- | --- | --- | --- | --- | --- |
+| Español | `es` | Soportado, idioma por defecto | 100% | 100% | — |
+| Inglés | `en` | Soportado, parcial | ≈70% (estimado; faltan ayuda, errores de dominio y panel) | 100% | #47 |
+| Portugués | `pt` | Planificado | 0% | 100% | #47 |
+
+No hay otros idiomas planificados por ahora. La issue #47 concentra el catálogo completo ES/EN, la suma de portugués y la detección de locale del sistema.
 
 ## Calidad y versionado
 
