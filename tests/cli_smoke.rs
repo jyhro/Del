@@ -50,7 +50,9 @@ fn delete_history_and_undo() {
 
     let history = run(&home, &["--history"]);
     assert!(history.status.success());
-    let stdout = String::from_utf8_lossy(&history.stdout);
+    let exported = run(&home, &["--history", "--export", "json"]);
+    assert!(exported.status.success());
+    let stdout = String::from_utf8_lossy(&exported.stdout);
     assert!(stdout.contains("a.txt"));
 
     let undo = run(&home, &["undo"]);
