@@ -1,62 +1,170 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
   <title id="title">del</title>
   <desc id="desc">CLI para eliminar archivos de forma segura con papelera, historial y restauración</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="0%" stop-color="#0b1120"/>
       <stop offset="55%" stop-color="#111827"/>
       <stop offset="100%" stop-color="#1e1b4b"/>
     </linearGradient>
     <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#34d399"/>
-      <stop offset="100%" stop-color="#60a5fa"/>
+      <stop offset="0%" stop-color="#34d399">
+        <animate attributeName="stop-color" values="#34d399;#60a5fa;#a78bfa;#34d399" dur="8s" repeatCount="indefinite"/>
+      </stop>
+      <stop offset="100%" stop-color="#60a5fa">
+        <animate attributeName="stop-color" values="#60a5fa;#a78bfa;#34d399;#60a5fa" dur="8s" repeatCount="indefinite"/>
+      </stop>
     </linearGradient>
-    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur stdDeviation="12" result="blur"/>
+    <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="termBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14" result="blur"/>
       <feMerge>
         <feMergeNode in="blur"/>
         <feMergeNode in="SourceGraphic"/>
       </feMerge>
     </filter>
+    <filter id="softGlow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="22"/>
+    </filter>
+    <clipPath id="frame">
+      <rect width="1200" height="360" rx="28"/>
+    </clipPath>
   </defs>
 
-  <rect width="1200" height="320" rx="24" fill="url(#bg)"/>
-  <circle cx="1040" cy="70" r="150" fill="#4f46e5" opacity="0.18"/>
-  <circle cx="1120" cy="270" r="110" fill="#10b981" opacity="0.14"/>
-  <circle cx="180" cy="300" r="90" fill="#3b82f6" opacity="0.10"/>
+  <style>
+    .fade-up { opacity: 0; animation: fadeUp 1.1s ease-out forwards; }
+    .d1 { animation-delay: .15s; }
+    .d2 { animation-delay: .35s; }
+    .d3 { animation-delay: .55s; }
+    .d4 { animation-delay: .75s; }
+    .float { animation: float 7s ease-in-out infinite; }
+    .float-slow { animation: float 11s ease-in-out infinite; }
+    .pulse { animation: pulse 4s ease-in-out infinite; }
+    .pulse-2 { animation-delay: 1.2s; }
+    .pulse-3 { animation-delay: 2.4s; }
+    .term-line { opacity: 0; animation: lineShow 9s ease-in-out infinite; }
+    .line-1 { animation-delay: .6s; }
+    .line-2 { animation-delay: 1.9s; }
+    .line-3 { animation-delay: 3.2s; }
+    .line-4 { animation-delay: 4.5s; }
+    .cursor { animation: blink 1s steps(1) infinite; }
+    .sheen { animation: sheenMove 9s ease-in-out infinite; }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes float {
+      0%, 100% { transform: translate3d(0, 0, 0); }
+      50% { transform: translate3d(0, -8px, 0); }
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: .72; filter: drop-shadow(0 0 0 rgba(52,211,153,0)); }
+      50% { opacity: 1; filter: drop-shadow(0 0 10px rgba(52,211,153,.35)); }
+    }
+    @keyframes lineShow {
+      0%, 6% { opacity: 0; transform: translateY(4px); }
+      10%, 82% { opacity: 1; transform: translateY(0); }
+      90%, 100% { opacity: 0; transform: translateY(0); }
+    }
+    @keyframes blink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+    @keyframes sheenMove {
+      0% { transform: translateX(-420px); }
+      55%, 100% { transform: translateX(1320px); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; }
+      .term-line { opacity: 1; }
+      .fade-up { opacity: 1; }
+    }
+  </style>
 
-  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
-    <text x="64" y="76" fill="#94a3b8" font-size="18" letter-spacing="4">CLI DE BORRADO SEGURO</text>
-    <text x="60" y="176" fill="url(#accent)" font-size="112" font-weight="700" filter="url(#glow)">del</text>
-    <text x="64" y="226" fill="#e2e8f0" font-size="24">Papelera, historial y restauración.</text>
-    <text x="64" y="258" fill="#94a3b8" font-size="18">Borrado permanente con sobrescritura y verificación opcional.</text>
-  </g>
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="360" fill="url(#bg)"/>
 
-  <g font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="600">
-    <rect x="700" y="120" width="118" height="36" rx="18" fill="#0b1220" stroke="#34d399" stroke-opacity="0.55"/>
-    <text x="759" y="143" text-anchor="middle" fill="#6ee7b7">Linux</text>
+    <circle class="float-slow" cx="1060" cy="46" r="170" fill="#4f46e5" opacity="0.20"/>
+    <circle class="float" cx="1130" cy="310" r="130" fill="#10b981" opacity="0.14"/>
+    <circle class="float-slow" cx="170" cy="330" r="110" fill="#3b82f6" opacity="0.10"/>
+    <circle class="float" cx="560" cy="40" r="90" fill="#a78bfa" opacity="0.08"/>
 
-    <rect x="830" y="120" width="130" height="36" rx="18" fill="#0b1220" stroke="#60a5fa" stroke-opacity="0.55"/>
-    <text x="895" y="143" text-anchor="middle" fill="#93c5fd">macOS</text>
+    <g class="sheen" opacity="0.9">
+      <rect x="0" y="0" width="240" height="360" fill="url(#sheen)" transform="skewX(-18)"/>
+    </g>
 
-    <rect x="972" y="120" width="146" height="36" rx="18" fill="#0b1220" stroke="#a78bfa" stroke-opacity="0.55"/>
-    <text x="1045" y="143" text-anchor="middle" fill="#c4b5fd">Windows</text>
+    <rect x="1" y="1" width="1198" height="358" rx="28" fill="none" stroke="#334155" stroke-opacity="0.55"/>
 
-    <rect x="700" y="172" width="72" height="32" rx="16" fill="#111827" stroke="#334155"/>
-    <text x="736" y="193" text-anchor="middle" fill="#cbd5e1">MIT</text>
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+      <text class="fade-up d1" x="64" y="72" fill="#94a3b8" font-size="17" letter-spacing="4">CLI DE BORRADO SEGURO</text>
 
-    <rect x="784" y="172" width="110" height="32" rx="16" fill="#111827" stroke="#334155"/>
-    <text x="839" y="193" text-anchor="middle" fill="#cbd5e1">Rust 1.95</text>
+      <text class="fade-up d2" x="58" y="178" fill="url(#accent)" font-size="124" font-weight="700" filter="url(#glow)">del</text>
 
-    <rect x="906" y="172" width="118" height="32" rx="16" fill="#111827" stroke="#334155"/>
-    <text x="965" y="193" text-anchor="middle" fill="#cbd5e1">CI 3 SO</text>
-  </g>
+      <text class="fade-up d3" x="64" y="226" fill="#e2e8f0" font-size="23">Papelera, historial y restauración.</text>
+      <text class="fade-up d4" x="64" y="258" fill="#94a3b8" font-size="17">Borrado permanente con sobrescritura y verificación opcional.</text>
+    </g>
 
-  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15">
-    <rect x="64" y="278" width="1072" height="1" fill="#334155"/>
-    <text x="64" y="304" fill="#64748b">$ del archivo.txt</text>
-    <text x="240" y="304" fill="#34d399">✓ movido a la papelera</text>
-    <text x="700" y="304" fill="#64748b">$ del undo</text>
-    <text x="800" y="304" fill="#60a5fa">✓ restaurado</text>
+    <g class="fade-up d3" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="14" font-weight="600">
+      <g class="pulse">
+        <rect x="64" y="292" width="92" height="34" rx="17" fill="#0b1220" stroke="#34d399" stroke-opacity="0.55"/>
+        <circle cx="82" cy="309" r="4" fill="#34d399"/>
+        <text x="94" y="314" fill="#6ee7b7">Linux</text>
+      </g>
+      <g class="pulse pulse-2">
+        <rect x="168" y="292" width="104" height="34" rx="17" fill="#0b1220" stroke="#60a5fa" stroke-opacity="0.55"/>
+        <circle cx="186" cy="309" r="4" fill="#60a5fa"/>
+        <text x="198" y="314" fill="#93c5fd">macOS</text>
+      </g>
+      <g class="pulse pulse-3">
+        <rect x="284" y="292" width="118" height="34" rx="17" fill="#0b1220" stroke="#a78bfa" stroke-opacity="0.55"/>
+        <circle cx="302" cy="309" r="4" fill="#a78bfa"/>
+        <text x="314" y="314" fill="#c4b5fd">Windows</text>
+      </g>
+      <rect x="418" y="292" width="66" height="34" rx="17" fill="#0b1220" stroke="#334155"/>
+      <text x="451" y="314" text-anchor="middle" fill="#cbd5e1">MIT</text>
+      <rect x="496" y="292" width="112" height="34" rx="17" fill="#0b1220" stroke="#334155"/>
+      <text x="552" y="314" text-anchor="middle" fill="#cbd5e1">Rust 1.95</text>
+    </g>
+
+    <g class="fade-up d2 float" transform="translate(690 66)">
+      <rect x="0" y="0" width="446" height="228" rx="18" fill="url(#termBg)" stroke="#334155" stroke-opacity="0.8"/>
+      <rect x="0" y="0" width="446" height="38" rx="18" fill="#0b1220"/>
+      <rect x="0" y="20" width="446" height="18" fill="#0b1220"/>
+      <circle cx="24" cy="19" r="5" fill="#f87171"/>
+      <circle cx="42" cy="19" r="5" fill="#fbbf24"/>
+      <circle cx="60" cy="19" r="5" fill="#34d399"/>
+      <text x="223" y="24" text-anchor="middle" fill="#64748b" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">~/proyectos</text>
+
+      <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15">
+        <g class="term-line line-1">
+          <text x="24" y="72" fill="#64748b">$</text>
+          <text x="42" y="72" fill="#e2e8f0">del archivo.txt</text>
+          <text x="24" y="94" fill="#34d399">✓ movido a la papelera</text>
+        </g>
+        <g class="term-line line-2">
+          <text x="24" y="122" fill="#64748b">$</text>
+          <text x="42" y="122" fill="#e2e8f0">del undo</text>
+          <text x="24" y="144" fill="#60a5fa">✓ restaurado en ./archivo.txt</text>
+        </g>
+        <g class="term-line line-3">
+          <text x="24" y="172" fill="#64748b">$</text>
+          <text x="42" y="172" fill="#e2e8f0">del stats</text>
+          <text x="180" y="172" fill="#94a3b8">42 entradas · 1.2 GB</text>
+        </g>
+        <g class="term-line line-4">
+          <text x="24" y="200" fill="#64748b">$</text>
+          <text x="42" y="200" fill="#e2e8f0">del --dry-run "*.log"</text>
+          <rect class="cursor" x="250" y="186" width="9" height="18" rx="2" fill="#34d399"/>
+        </g>
+      </g>
+    </g>
   </g>
 </svg>
