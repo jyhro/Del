@@ -14,10 +14,12 @@ pub enum Command {
         permanent: bool,
         dry_run: bool,
         force: bool,
+        no: bool,
     },
     Restore {
         index: Option<usize>,
         dry_run: bool,
+        restore_to: Option<PathBuf>,
     },
     ShowHistory {
         dry_run: bool,
@@ -26,6 +28,7 @@ pub enum Command {
     ClearHistory {
         dry_run: bool,
         force: bool,
+        no: bool,
     },
     Help,
     Version,
@@ -45,6 +48,10 @@ pub fn parse_args(console: &Console, args: &[String]) -> Command {
     let mut clear_history = false;
     let mut dry_run = false;
     let mut force = false;
+    let mut no = false;
+    let mut verbose = false;
+    let mut quiet = false;
+    let mut restore_to: Option<PathBuf> = None;
     let mut history_filter = HistoryFilter::default();
     let mut arg_error = false;
     let mut help = false;
@@ -81,7 +88,19 @@ pub fn parse_args(console: &Console, args: &[String]) -> Command {
             "--history" => show_history = true,
             "--clear-history" => clear_history = true,
             "--dry-run" => dry_run = true,
-            "--force" => force = true,
+            "--force" | "--yes" => force = true,
+            "--no" => no = true,
+            "--verbose" => verbose = true,
+            "--quiet" => quiet = true,
+            "--restore-to" => {
+                if let Some(value) = next_value(args, i) {
+                    restore_to = Some(PathBuf::from(value));
+                    i += 1;
+                } else {
+                    output::error(console, "--restore-to requiere una carpeta de destino");
+                    arg_error = true;
+                }
+            }
             "--date" => {
                 if let Some(value) = next_value(args, i) {
                     match normalize_history_date(value) {
@@ -196,7 +215,45 @@ pub fn parse_args(console: &Console, args: &[String]) -> Command {
         i += 1;
     }
 
+    output::set_verbosity(verbose, quiet);
+
     if arg_error {
+        output::print_usage(console);
+        return Command::Help;
+    }
+
+    if verbose && quiet {
+        output::error(console, "No se pueden combinar --verbose y --quiet");
+        output::print_usage(console);
+        return Command::Help;
+    }
+
+    if force && no {
+        output::error(console, "No se pueden combinar --yes/--force con --no");
+        output::print_usage(console);
+        return Command::Help;
+    }
+
+    if restore_to.is_some() && !restore {
+        let is_undo = files.len() == 1 && files[0] == PathBuf::from("undo");
+        if !is_undo {
+            output::error(console, "--restore-to requiere --restore o undo");
+            output::print_usage(console);
+            return Command::Help;
+        }
+    }
+
+    if !restore && !permanent && !show_history && !clear_history && files.len() == 1
+        && files[0] == PathBuf::from("undo")
+    {
+        restore = true;
+    }
+
+    if restore && (permanent || show_history || clear_history) {
+        output::error(
+            console,
+            "No se pueden combinar --restore/undo con --permanent, --history o --clear-history",
+        );
         output::print_usage(console);
         return Command::Help;
     }
@@ -235,14 +292,25 @@ pub fn parse_args(console: &Console, args: &[String]) -> Command {
     }
 
     if clear_history {
-        return Command::ClearHistory { dry_run, force };
+        return Command::ClearHistory {
+            dry_run,
+            force,
+            no,
+        };
     }
 
     if restore {
         return Command::Restore {
             index: restore_index,
             dry_run,
+            restore_to,
         };
+    }
+
+    if restore_to.is_some() {
+        output::error(console, "--restore-to requiere --restore o undo");
+        output::print_usage(console);
+        return Command::Help;
     }
 
     if files.is_empty() {
@@ -256,6 +324,7 @@ pub fn parse_args(console: &Console, args: &[String]) -> Command {
         permanent,
         dry_run,
         force,
+        no,
     }
 }
 
@@ -270,6 +339,11 @@ fn suggest_flag(unknown: &str) -> Option<&'static str> {
         "--clear-history",
         "--dry-run",
         "--force",
+        "--yes",
+        "--no",
+        "--verbose",
+        "--quiet",
+        "--restore-to",
         "--date",
         "--name",
         "--ext",
@@ -368,11 +442,13 @@ mod tests {
                 permanent,
                 dry_run,
                 force,
+                no,
             } => {
                 assert_eq!(files, vec![PathBuf::from("file.txt")]);
                 assert!(!permanent);
                 assert!(!dry_run);
                 assert!(!force);
+                assert!(!no);
             }
             other => panic!("expected Command::Delete, got {:?}", other),
         }
@@ -398,9 +474,14 @@ mod tests {
         let console = Console::new();
         let args = vec!["del".to_string(), "-r".to_string()];
         match parse_args(&console, &args) {
-            Command::Restore { index, dry_run } => {
+            Command::Restore {
+                index,
+                dry_run,
+                restore_to,
+            } => {
                 assert_eq!(index, None);
                 assert!(!dry_run);
+                assert_eq!(restore_to, None);
             }
             other => panic!("expected Command::Restore, got {:?}", other),
         }
@@ -444,7 +525,8 @@ mod tests {
             parse_args(&console, &args),
             Command::ClearHistory {
                 dry_run: false,
-                force: false
+                force: false,
+                no: false
             }
         );
     }
@@ -516,7 +598,8 @@ mod tests {
             parse_args(&console, &args),
             Command::ClearHistory {
                 dry_run: true,
-                force: false
+                force: false,
+                no: false
             }
         );
     }
@@ -555,7 +638,8 @@ mod tests {
             parse_args(&console, &args),
             Command::ClearHistory {
                 dry_run: false,
-                force: true
+                force: true,
+                no: false
             }
         );
     }
@@ -680,5 +764,111 @@ mod tests {
     #[test]
     fn test_suggest_flag_no_match() {
         assert_eq!(suggest_flag("--xyz"), None);
+    }
+
+    #[test]
+    fn test_parse_undo_is_restore_latest() {
+        let console = Console::new();
+        let args = vec!["del".to_string(), "undo".to_string()];
+        match parse_args(&console, &args) {
+            Command::Restore {
+                index,
+                dry_run,
+                restore_to,
+            } => {
+                assert_eq!(index, None);
+                assert!(!dry_run);
+                assert_eq!(restore_to, None);
+            }
+            other => panic!("expected Command::Restore, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_parse_restore_to_directory() {
+        let console = Console::new();
+        let args = vec![
+            "del".to_string(),
+            "-r".to_string(),
+            "--restore-to".to_string(),
+            "/tmp/dest".to_string(),
+        ];
+        match parse_args(&console, &args) {
+            Command::Restore { restore_to, .. } => {
+                assert_eq!(restore_to, Some(PathBuf::from("/tmp/dest")));
+            }
+            other => panic!("expected Command::Restore, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_parse_restore_to_without_restore_fails() {
+        let console = Console::new();
+        let args = vec![
+            "del".to_string(),
+            "--restore-to".to_string(),
+            "/tmp/dest".to_string(),
+            "file.txt".to_string(),
+        ];
+        assert_eq!(parse_args(&console, &args), Command::Help);
+    }
+
+    #[test]
+    fn test_parse_undo_with_restore_to() {
+        let console = Console::new();
+        let args = vec![
+            "del".to_string(),
+            "undo".to_string(),
+            "--restore-to".to_string(),
+            "/tmp/dest".to_string(),
+        ];
+        match parse_args(&console, &args) {
+            Command::Restore { restore_to, .. } => {
+                assert_eq!(restore_to, Some(PathBuf::from("/tmp/dest")));
+            }
+            other => panic!("expected Command::Restore, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_parse_yes_and_no_conflict() {
+        let console = Console::new();
+        let args = vec![
+            "del".to_string(),
+            "--yes".to_string(),
+            "--no".to_string(),
+            "--clear-history".to_string(),
+        ];
+        assert_eq!(parse_args(&console, &args), Command::Help);
+    }
+
+    #[test]
+    fn test_parse_no_flag_for_clear_history() {
+        let console = Console::new();
+        let args = vec![
+            "del".to_string(),
+            "--no".to_string(),
+            "--clear-history".to_string(),
+        ];
+        assert_eq!(
+            parse_args(&console, &args),
+            Command::ClearHistory {
+                dry_run: false,
+                force: false,
+                no: true
+            }
+        );
+    }
+
+    #[test]
+    fn test_parse_verbose_and_quiet_conflict() {
+        let console = Console::new();
+        let args = vec![
+            "del".to_string(),
+            "--verbose".to_string(),
+            "--quiet".to_string(),
+            "--history".to_string(),
+        ];
+        assert_eq!(parse_args(&console, &args), Command::Help);
     }
 }

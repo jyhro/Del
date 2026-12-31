@@ -128,6 +128,23 @@ impl TrashManager {
 
     /// Calcula que entrada se restauraria y su destino sin mover archivos.
     pub fn preview_restore(&self, index: Option<usize>) -> Result<RestorePreview, Error> {
+        self.preview_restore_with_target(index, None)
+    }
+
+    /// Como `preview_restore`, pero calculando el destino dentro de `target_dir`.
+    pub fn preview_restore_to(
+        &self,
+        index: Option<usize>,
+        target_dir: &Path,
+    ) -> Result<RestorePreview, Error> {
+        self.preview_restore_with_target(index, Some(target_dir))
+    }
+
+    fn preview_restore_with_target(
+        &self,
+        index: Option<usize>,
+        target_dir: Option<&Path>,
+    ) -> Result<RestorePreview, Error> {
         let (entries, _) = self.read_history(false)?;
         if entries.is_empty() {
             return Err(Error::NoHistory);
@@ -144,7 +161,7 @@ impl TrashManager {
         let entry = &entries[index];
         let orig_path = Path::new(&entry.original_path);
         let trash_path = Path::new(&entry.trash_path);
-        let dest = restore_destination(orig_path)?;
+        let dest = restore_destination_in(orig_path, target_dir)?;
 
         Ok(RestorePreview {
             source: trash_path.to_path_buf(),
@@ -206,6 +223,17 @@ fn calculate_item_size(path: &Path) -> u64 {
         .filter_map(Result::ok)
         .map(|entry| calculate_item_size(&entry.path()))
         .sum()
+}
+
+fn restore_destination_in(original: &Path, target_dir: Option<&Path>) -> Result<PathBuf, Error> {
+    if let Some(dir) = target_dir {
+        let file_name = original
+            .file_name()
+            .ok_or_else(|| Error::NoFileName(original.to_path_buf()))?;
+        restore_destination(&dir.join(file_name))
+    } else {
+        restore_destination(original)
+    }
 }
 
 fn restore_destination(original: &Path) -> Result<PathBuf, Error> {
@@ -277,24 +305,42 @@ impl Delete for TrashManager {
 
 impl Restore for TrashManager {
     fn restore(&self) -> Result<RestoreOutcome, Error> {
-        let (entries, _) = self.read_history(true)?;
-        if entries.is_empty() {
-            return Err(Error::NoHistory);
-        }
-        self.restore_from_entries(entries.len() - 1, entries)
+        self.restore_with_target(None, None)
     }
 
     fn restore_by_index(&self, index: usize) -> Result<RestoreOutcome, Error> {
-        let (entries, _) = self.read_history(true)?;
-        self.restore_from_entries(index, entries)
+        self.restore_with_target(Some(index), None)
     }
 }
 
 impl TrashManager {
+    /// Restaura el ultimo elemento o el indicado dentro de `target_dir`.
+    pub fn restore_to(
+        &self,
+        index: Option<usize>,
+        target_dir: &Path,
+    ) -> Result<RestoreOutcome, Error> {
+        self.restore_with_target(index, Some(target_dir))
+    }
+
+    fn restore_with_target(
+        &self,
+        index: Option<usize>,
+        target_dir: Option<&Path>,
+    ) -> Result<RestoreOutcome, Error> {
+        let (entries, _) = self.read_history(true)?;
+        if entries.is_empty() {
+            return Err(Error::NoHistory);
+        }
+        let index = index.unwrap_or(entries.len() - 1);
+        self.restore_from_entries(index, entries, target_dir)
+    }
+
     fn restore_from_entries(
         &self,
         index: usize,
         mut entries: Vec<HistoryEntry>,
+        target_dir: Option<&Path>,
     ) -> Result<RestoreOutcome, Error> {
         if index >= entries.len() {
             return Err(Error::InvalidIndex {
@@ -312,7 +358,10 @@ impl TrashManager {
             return Ok(RestoreOutcome::StaleEntryRemoved);
         }
 
-        let dest = restore_destination(orig_path)?;
+        if let Some(dir) = target_dir {
+            fs::create_dir_all(dir)?;
+        }
+        let dest = restore_destination_in(orig_path, target_dir)?;
 
         fs::rename(trash_path, &dest)?;
 
@@ -510,6 +559,174 @@ mod tests {
                 .unwrap()
                 .contains("restored.txt")
         );
+
+        fs::remove_dir_all(&dir).unwrap_or(());
+    }
+
+    #[test]
+    fn test_restore_to_different_directory() {
+        let dir = temp_dir("restore_to");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let trash_path = dir.join("trashed.txt_20260101_120000");
+        let target_dir = dir.join("dest");
+        let history_path = dir.join("history");
+        fs::write(&trash_path, b"content").unwrap();
+
+        let repo = FileHistoryRepository::new(history_path.clone());
+        repo.append(&HistoryEntry {
+            original_path: dir.join("original.txt").display().to_string(),
+            file_name: "original.txt".to_string(),
+            trash_path: trash_path.display().to_string(),
+            timestamp: "20260101_120000".to_string(),
+            size: 7,
+        })
+        .unwrap();
+
+        let mgr = TrashManager::new(dir.join("trash"), Box::new(repo));
+        let preview = mgr.preview_restore_to(None, &target_dir).unwrap();
+        assert_eq!(preview.dest, target_dir.join("original.txt"));
+
+        let outcome = mgr.restore_to(None, &target_dir).unwrap();
+        match outcome {
+            RestoreOutcome::Restored { dest } => {
+                assert_eq!(dest, target_dir.join("original.txt"));
+                assert_eq!(fs::read(&dest).unwrap(), b"content");
+            }
+            other => panic!("expected restore, got {:?}", other),
+        }
+        assert!(!trash_path.exists());
+        assert!(!history_path.exists() || fs::read_to_string(&history_path).unwrap().trim().is_empty());
+
+        fs::remove_dir_all(&dir).unwrap_or(());
+    }
+
+    #[test]
+    fn test_restore_to_avoids_collision() {
+        let dir = temp_dir("restore_to_collision");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let trash_path = dir.join("trashed.txt_20260101_120000");
+        let target_dir = dir.join("dest");
+        let history_path = dir.join("history");
+        fs::create_dir_all(&target_dir).unwrap();
+        fs::write(&trash_path, b"new").unwrap();
+        fs::write(target_dir.join("original.txt"), b"existing").unwrap();
+
+        let repo = FileHistoryRepository::new(history_path.clone());
+        repo.append(&HistoryEntry {
+            original_path: dir.join("original.txt").display().to_string(),
+            file_name: "original.txt".to_string(),
+            trash_path: trash_path.display().to_string(),
+            timestamp: "20260101_120000".to_string(),
+            size: 3,
+        })
+        .unwrap();
+
+        let mgr = TrashManager::new(dir.join("trash"), Box::new(repo));
+        let outcome = mgr.restore_to(None, &target_dir).unwrap();
+        match outcome {
+            RestoreOutcome::Restored { dest } => {
+                assert_eq!(dest, target_dir.join("original_restaurado.txt"));
+                assert_eq!(fs::read(&dest).unwrap(), b"new");
+            }
+            other => panic!("expected restore, got {:?}", other),
+        }
+
+        fs::remove_dir_all(&dir).unwrap_or(());
+    }
+
+    #[test]
+    fn test_delete_long_path_roundtrip() {
+        use crate::domain::Delete;
+
+        let dir = temp_dir("long_path");
+        let _ = fs::remove_dir_all(&dir);
+        let deep = dir
+            .join("a".repeat(80))
+            .join("b".repeat(80))
+            .join("c".repeat(80));
+        fs::create_dir_all(&deep).unwrap();
+        let file_path = deep.join("d".repeat(80) + ".txt");
+        fs::write(&file_path, b"long path").unwrap();
+
+        let history_path = dir.join("history");
+        let mgr = TrashManager::new(
+            dir.join("trash"),
+            Box::new(FileHistoryRepository::new(history_path)),
+        );
+        mgr.delete(&file_path).unwrap();
+        assert!(!file_path.exists());
+
+        match mgr.restore().unwrap() {
+            RestoreOutcome::Restored { dest } => {
+                assert_eq!(dest, file_path);
+                assert_eq!(fs::read(&dest).unwrap(), b"long path");
+            }
+            other => panic!("expected restore, got {:?}", other),
+        }
+
+        fs::remove_dir_all(&dir).unwrap_or(());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_delete_symlink_moves_link_not_target() {
+        use crate::domain::Delete;
+        use std::os::unix::fs::symlink;
+
+        let dir = temp_dir("symlink");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let target = dir.join("target.txt");
+        let link = dir.join("link.txt");
+        fs::write(&target, b"keep me").unwrap();
+        symlink(&target, &link).unwrap();
+
+        let history_path = dir.join("history");
+        let mgr = TrashManager::new(
+            dir.join("trash"),
+            Box::new(FileHistoryRepository::new(history_path)),
+        );
+        let outcome = mgr.delete(&link).unwrap();
+
+        match outcome {
+            DeleteOutcome::Trash { dest, .. } => {
+                assert!(fs::symlink_metadata(&dest).unwrap().file_type().is_symlink());
+            }
+            other => panic!("expected trash outcome, got {:?}", other),
+        }
+        assert!(!link.exists());
+        assert_eq!(fs::read(&target).unwrap(), b"keep me");
+
+        fs::remove_dir_all(&dir).unwrap_or(());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_delete_permission_denied_keeps_file() {
+        use crate::domain::Delete;
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = temp_dir("permission_denied");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let file_path = dir.join("locked.txt");
+        fs::write(&file_path, b"data").unwrap();
+
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+        let mgr = TrashManager::new(
+            dir.join("trash"),
+            Box::new(FileHistoryRepository::new(dir.join("history"))),
+        );
+        let result = mgr.delete(&file_path);
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert!(result.is_err());
+        assert!(file_path.exists());
 
         fs::remove_dir_all(&dir).unwrap_or(());
     }

@@ -47,6 +47,9 @@ fn main() {
     let (trash_dir, history_file) = get_trash_and_history();
     let args: Vec<String> = env::args().collect();
     let command = cli::parse_args(&console, &args);
+    output::verbose(&console, format!("Comando: {:?}", command));
+    output::verbose(&console, format!("Papelera: {}", trash_dir.display()));
+    output::verbose(&console, format!("Historial: {}", history_file.display()));
 
     match command {
         Command::Help => {}
@@ -84,7 +87,7 @@ fn main() {
             }
         }
 
-        Command::ClearHistory { dry_run, force } => {
+        Command::ClearHistory { dry_run, force, no } => {
             if !history_file.exists() {
                 output::show_no_history(&console);
                 return;
@@ -102,7 +105,10 @@ fn main() {
                 }
                 return;
             }
-            let confirmed = if force {
+            let confirmed = if no {
+                output::show_no_flag_cancelled(&console);
+                Ok(false)
+            } else if force {
                 output::show_force_confirmation_skipped(&console);
                 Ok(true)
             } else {
@@ -122,10 +128,18 @@ fn main() {
             }
         }
 
-        Command::Restore { index, dry_run } => {
+        Command::Restore {
+            index,
+            dry_run,
+            restore_to,
+        } => {
             let mgr = make_mgr(trash_dir, history_file);
             if dry_run {
-                match mgr.preview_restore(index) {
+                let preview = match restore_to {
+                    Some(ref dir) => mgr.preview_restore_to(index, dir),
+                    None => mgr.preview_restore(index),
+                };
+                match preview {
                     Ok(preview) => {
                         let mut summary = Summary::new();
                         output::show_dry_run_restore(&console, &preview.source, &preview.dest);
@@ -137,10 +151,15 @@ fn main() {
                 }
                 return;
             }
-            let result = if let Some(idx) = index {
-                mgr.restore_by_index(idx)
-            } else {
-                mgr.restore()
+            let result = match restore_to {
+                Some(ref dir) => mgr.restore_to(index, dir),
+                None => {
+                    if let Some(idx) = index {
+                        mgr.restore_by_index(idx)
+                    } else {
+                        mgr.restore()
+                    }
+                }
             };
             let mut summary = Summary::new();
             match result {
@@ -166,6 +185,7 @@ fn main() {
             permanent,
             dry_run,
             force,
+            no,
         } => {
             let permanent_deleter = PermanentDeleter::new();
             let mgr = make_mgr(trash_dir, history_file);
@@ -231,7 +251,10 @@ fn main() {
                     if let Some(ref s) = spinner {
                         s.clear();
                     }
-                    let confirmed = if force {
+                    let confirmed = if no {
+                        output::show_no_flag_cancelled(&console);
+                        Ok(false)
+                    } else if force {
                         output::show_force_confirmation_skipped(&console);
                         Ok(true)
                     } else {

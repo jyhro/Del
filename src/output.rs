@@ -2,8 +2,39 @@ use rich_rust::markup;
 use rich_rust::prelude::*;
 use std::io::{self, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use crate::domain::{self, Error, Summary};
+
+const QUIET: u8 = 0;
+const NORMAL: u8 = 1;
+const VERBOSE: u8 = 2;
+static VERBOSITY: AtomicU8 = AtomicU8::new(NORMAL);
+
+pub fn set_verbosity(verbose: bool, quiet: bool) {
+    let level = if quiet {
+        QUIET
+    } else if verbose {
+        VERBOSE
+    } else {
+        NORMAL
+    };
+    VERBOSITY.store(level, Ordering::Relaxed);
+}
+
+fn is_quiet() -> bool {
+    VERBOSITY.load(Ordering::Relaxed) == QUIET
+}
+
+fn is_verbose() -> bool {
+    VERBOSITY.load(Ordering::Relaxed) == VERBOSE
+}
+
+pub fn verbose(console: &Console, msg: impl AsRef<str>) {
+    if is_verbose() {
+        console.print(&format!("[dim]{}[/]", msg.as_ref()));
+    }
+}
 
 pub fn show_version(console: &Console) {
     console.print(&format!("[bold]del[/] v{}", env!("CARGO_PKG_VERSION")));
@@ -16,16 +47,21 @@ pub fn print_usage(console: &Console) {
     console.print("  del <archivo/carpeta> ...");
     console.print("  del --permanent <archivo/carpeta> ...");
     console.print("  del --restore <N>");
+    console.print("  del undo");
     console.print("  del --history <filtros>");
     console.print("  del --clear-history");
     console.print("");
     console.print("[bold]Opciones[/]");
     console.print("  -p, --permanent     Elimina permanentemente con confirmación");
     console.print("  -r, --restore <N>   Restaura el último elemento o el índice N");
+    console.print("      --restore-to DIR Restaura en una carpeta distinta a la original");
     console.print("      --history       Muestra el historial de eliminaciones");
     console.print("      --clear-history Limpia el historial de eliminaciones");
     console.print("      --dry-run       Simula la acción sin modificar archivos");
-    console.print("      --force         Omite confirmaciones interactivas");
+    console.print("      --force, --yes  Omite confirmaciones interactivas");
+    console.print("      --no            Cancela sin preguntar (operaciones con confirmación)");
+    console.print("      --verbose       Muestra detalles adicionales");
+    console.print("      --quiet         Silencia la salida normal");
     console.print("      --date FECHA    Filtra historial por fecha YYYY-MM-DD o YYYYMMDD");
     console.print("      --name TEXTO    Filtra historial por nombre o ruta");
     console.print("      --ext EXT       Filtra historial por extensión");
@@ -37,54 +73,68 @@ pub fn print_usage(console: &Console) {
 }
 
 pub fn show_delete(console: &Console, dest: &Path) {
-    console.print(&format!(
-        "[bold green]✓[/] Movido a la papelera: {}",
-        dest.display()
-    ));
+    if !is_quiet() {
+        console.print(&format!(
+            "[bold green]✓[/] Movido a la papelera: {}",
+            dest.display()
+        ));
+    }
 }
 
 pub fn show_restore(console: &Console, dest: &Path) {
-    console.print(&format!(
-        "[bold green]✓[/] Restaurado en: {}",
-        dest.display()
-    ));
+    if !is_quiet() {
+        console.print(&format!(
+            "[bold green]✓[/] Restaurado en: {}",
+            dest.display()
+        ));
+    }
 }
 
 pub fn show_permanent_delete(console: &Console, path: &Path) {
-    console.print(&format!(
-        "[bold green]✓[/] Eliminado permanentemente: {}",
-        path.display()
-    ));
+    if !is_quiet() {
+        console.print(&format!(
+            "[bold green]✓[/] Eliminado permanentemente: {}",
+            path.display()
+        ));
+    }
 }
 
 pub fn show_dry_run_delete(console: &Console, source: &Path, dest: &Path) {
-    console.print(&format!(
-        "[bold cyan]Simulación[/] Se movería a la papelera: {} -> {}",
-        source.display(),
-        dest.display()
-    ));
+    if !is_quiet() {
+        console.print(&format!(
+            "[bold cyan]Simulación[/] Se movería a la papelera: {} -> {}",
+            source.display(),
+            dest.display()
+        ));
+    }
 }
 
 pub fn show_dry_run_permanent(console: &Console, path: &Path) {
-    console.print(&format!(
-        "[bold cyan]Simulación[/] Se eliminaría permanentemente: {}",
-        path.display()
-    ));
+    if !is_quiet() {
+        console.print(&format!(
+            "[bold cyan]Simulación[/] Se eliminaría permanentemente: {}",
+            path.display()
+        ));
+    }
 }
 
 pub fn show_dry_run_restore(console: &Console, source: &Path, dest: &Path) {
-    console.print(&format!(
-        "[bold cyan]Simulación[/] Se restauraría: {} -> {}",
-        source.display(),
-        dest.display()
-    ));
+    if !is_quiet() {
+        console.print(&format!(
+            "[bold cyan]Simulación[/] Se restauraría: {} -> {}",
+            source.display(),
+            dest.display()
+        ));
+    }
 }
 
 pub fn show_dry_run_clear_history(console: &Console, count: usize) {
-    console.print(&format!(
-        "[bold cyan]Simulación[/] Se limpiarían {} entradas del historial",
-        count
-    ));
+    if !is_quiet() {
+        console.print(&format!(
+            "[bold cyan]Simulación[/] Se limpiarían {} entradas del historial",
+            count
+        ));
+    }
 }
 
 pub fn show_history(
@@ -179,11 +229,13 @@ pub fn show_history_pruned_warning(console: &Console, pruned: usize, dry_run: bo
 }
 
 pub fn show_history_cleared(console: &Console) {
-    console.print("[bold green]✓[/] Historial eliminado");
+    if !is_quiet() {
+        console.print("[bold green]✓[/] Historial eliminado");
+    }
 }
 
 pub fn show_summary(console: &Console, summary: &Summary) {
-    if !summary.has_work() {
+    if is_quiet() || !summary.has_work() {
         return;
     }
 
@@ -246,7 +298,15 @@ pub fn show_clear_history_warning(console: &Console) {
 }
 
 pub fn show_force_confirmation_skipped(console: &Console) {
-    warn(console, "Confirmación omitida por --force");
+    if !is_quiet() {
+        warn(console, "Confirmación omitida por --force/--yes");
+    }
+}
+
+pub fn show_no_flag_cancelled(console: &Console) {
+    if !is_quiet() {
+        warn(console, "Operación cancelada por --no");
+    }
 }
 
 pub fn confirm(console: &Console) -> Result<bool, Error> {
@@ -264,7 +324,9 @@ pub fn error(console: &Console, msg: impl AsRef<str>) {
 }
 
 pub fn warn(console: &Console, msg: impl AsRef<str>) {
-    console.print(&format!("[yellow]⚠[/] {}", msg.as_ref()));
+    if !is_quiet() {
+        console.print(&format!("[yellow]⚠[/] {}", msg.as_ref()));
+    }
 }
 
 pub fn unknown_flag_with_suggestion(console: &Console, unknown: &str, suggestion: &str) {

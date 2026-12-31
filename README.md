@@ -45,6 +45,22 @@ Restaurar una entrada específica del historial (índice 1-based):
 del -r 3
 ```
 
+Atajo para restaurar la última eliminación, o restaurarla en otra carpeta:
+
+```bash
+del undo
+del undo --restore-to ./recuperados
+```
+
+Omitir o forzar la cancelación de confirmaciones, y ajustar el detalle de salida:
+
+```bash
+del -p --yes archivo.txt
+del --clear-history --no
+del --verbose archivo.txt
+del --quiet archivo.txt
+```
+
 Listar el historial y metadatos:
 
 ```bash
