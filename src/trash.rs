@@ -37,7 +37,7 @@ impl TrashManager {
         if pruned > 0 {
             let active: Vec<HistoryEntry> = entries
                 .into_iter()
-                .filter(|e| Path::new(&e.trash_path).exists())
+                .filter(|e| path_exists(Path::new(&e.trash_path)))
                 .collect();
             if persist_pruned {
                 self.history.replace_all(&active)?;
@@ -187,7 +187,7 @@ impl TrashManager {
             }
 
             let trash_path = self.trash_dir.join(&trash_name);
-            if !trash_path.exists() {
+            if !path_exists(&trash_path) {
                 return Ok(TrashDestination {
                     file_name,
                     timestamp,
@@ -318,6 +318,10 @@ fn calculate_item_size(path: &Path) -> u64 {
         .sum()
 }
 
+fn path_exists(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok()
+}
+
 fn restore_destination_in(original: &Path, target_dir: Option<&Path>) -> Result<PathBuf, Error> {
     if let Some(dir) = target_dir {
         let file_name = original
@@ -330,7 +334,7 @@ fn restore_destination_in(original: &Path, target_dir: Option<&Path>) -> Result<
 }
 
 fn restore_destination(original: &Path) -> Result<PathBuf, Error> {
-    if !original.exists() {
+    if !path_exists(original) {
         return Ok(original.to_path_buf());
     }
 
@@ -355,7 +359,7 @@ fn restore_destination(original: &Path) -> Result<PathBuf, Error> {
         };
         let candidate = original.with_file_name(candidate_name);
 
-        if !candidate.exists() {
+        if !path_exists(&candidate) {
             return Ok(candidate);
         }
     }
@@ -445,7 +449,7 @@ impl TrashManager {
         let orig_path = Path::new(&entry.original_path);
         let trash_path = Path::new(&entry.trash_path);
 
-        if !trash_path.exists() {
+        if !path_exists(trash_path) {
             entries.remove(index);
             self.history.replace_all(&entries)?;
             return Ok(RestoreOutcome::StaleEntryRemoved);
@@ -817,6 +821,17 @@ mod tests {
         let outcome = mgr.delete(&link).unwrap();
         assert!(matches!(outcome, DeleteOutcome::Trash { .. }));
         assert!(fs::symlink_metadata(&link).is_err());
+
+        let (entries, pruned) = mgr.list_history().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(pruned, 0);
+
+        match mgr.restore().unwrap() {
+            RestoreOutcome::Restored { dest } => {
+                assert!(fs::symlink_metadata(&dest).unwrap().file_type().is_symlink());
+            }
+            other => panic!("expected restore, got {:?}", other),
+        }
 
         fs::remove_dir_all(&dir).unwrap_or(());
     }

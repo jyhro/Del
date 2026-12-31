@@ -384,7 +384,7 @@ pub fn prune_stale_entries(entries: &[HistoryEntry]) -> usize {
     let before = entries.len();
     let after = entries
         .iter()
-        .filter(|e| Path::new(&e.trash_path).exists())
+        .filter(|e| std::fs::symlink_metadata(&e.trash_path).is_ok())
         .count();
     before - after
 }
