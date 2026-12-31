@@ -1,0 +1,52 @@
+name: Nueva funcionalidad
+description: Proponer una mejora o una funcionalidad nueva
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Verificaciones previas
+      options:
+        - label: Busqué issues existentes y no encontré una propuesta igual.
+          required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema o necesidad
+      description: Qué problema resuelve o qué necesidad cubre.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Solución propuesta
+      description: Comportamiento esperado, flags o comandos involucrados.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternativas consideradas
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Criterios de aceptación
+      placeholder: |
+        - [ ] ...
+    validations:
+      required: true
+  - type: dropdown
+    id: breaking
+    attributes:
+      label: ¿Puede romper compatibilidad?
+      options:
+        - "No"
+        - "Sí"
+        - "No estoy seguro"
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Contexto adicional

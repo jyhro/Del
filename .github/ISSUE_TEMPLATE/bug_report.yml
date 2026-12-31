@@ -1,0 +1,69 @@
+name: Reportar bug
+description: Informar un comportamiento incorrecto o una regresión
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por reportar el problema. Completá los campos para poder reproducirlo.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Verificaciones previas
+      options:
+        - label: Busqué issues existentes y no encontré uno igual.
+          required: true
+        - label: Probé con la última versión publicada.
+          required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Descripción del bug
+      description: Qué ocurre y por qué es incorrecto.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Pasos para reproducir
+      placeholder: |
+        1. Ejecutar `del ...`
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Comportamiento esperado
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Comportamiento actual
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versión de del
+      description: Salida de `del --version` o commit.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Entorno
+      description: Sistema operativo, shell y versión.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs o salida
+      render: shell
+  - type: textarea
+    id: context
+    attributes:
+      label: Contexto adicional

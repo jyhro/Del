@@ -1,0 +1,36 @@
+name: Tarea
+description: Trabajo técnico, refactor, tests, documentación o mantenimiento
+title: "[Task]: "
+labels: []
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Descripción
+      description: Qué hay que hacer y por qué.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Alcance
+      description: Archivos, módulos o comandos involucrados. Qué queda fuera.
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Criterios de aceptación
+      placeholder: |
+        - [ ] ...
+    validations:
+      required: true
+  - type: textarea
+    id: validation
+    attributes:
+      label: Validación
+      placeholder: |
+        - [ ] `cargo test`
+        - [ ] `cargo clippy --all-targets`
+  - type: textarea
+    id: context
+    attributes:
+      label: Contexto adicional

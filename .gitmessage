@@ -1,0 +1,20 @@
+<tipo>(<alcance>): <resumen en imperativo, máximo 72 caracteres>
+
+# Tipos: feat, fix, docs, test, refactor, perf, chore, build, ci, revert
+# Alcances sugeridos: cli, trash, permanent, history, output, domain, deps, docs, release
+#
+# Por qué:
+# <motivo del cambio, en una o dos líneas>
+#
+# Cambios:
+# - <cambio principal>
+#
+# Breaking changes:
+# - Ninguno
+#
+# Issues:
+# Closes #NN
+#
+# Validación:
+# - cargo test
+# - cargo clippy --all-targets
