@@ -1,7 +1,7 @@
 <!-- prettier-ignore -->
 <div align="center">
 
-<img src="docs/banner.svg" alt="del — CLI de borrado seguro con papelera, historial y restauración" width="100%">
+<img src="docs/banner.gif" alt="del — CLI de borrado seguro con papelera, historial y restauración" width="100%">
 
 # del
 
