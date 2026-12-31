@@ -11,20 +11,13 @@
 
 # del
 
-`del` es una herramienta de línea de comandos para eliminar archivos y carpetas sin perder la opción de recuperarlos. Por defecto manda los elementos a la papelera y guarda un historial; cuando hace falta borrar de verdad, ofrece sobrescritura con verificación opcional.
+`del` mueve archivos y carpetas a la papelera y anota cada eliminación en un historial, así podés recuperarlos si te equivocás. Si necesitás borrar de verdad, `-p` sobrescribe el contenido antes de eliminar el archivo. Funciona en Linux, macOS y Windows.
 
-Funciona en Linux, macOS y Windows.
+En macOS usa la papelera nativa (`~/.Trash`). En Linux sigue la estructura freedesktop (`Trash/files` con metadatos en `Trash/info`). En Windows todavía usa una carpeta propia dentro de `Temp`.
 
-## Qué incluye
+Podés restaurar la última eliminación con `del undo`, elegir una entrada por índice o mandar el archivo a otra carpeta con `--restore-to`. El historial se puede filtrar por fecha, nombre, extensión y tamaño, exportar o importar en CSV/JSON, y resumir con `del stats`. También acepta patrones glob, `--exclude`, un límite de papelera con purga LRU y simulación con `--dry-run`.
 
-- Papelera nativa en macOS (`~/.Trash`) y estructura freedesktop en Linux (`Trash/files` + `Trash/info`). En Windows usa una carpeta propia por ahora.
-- Restauración por índice, restauración de la última eliminación con `del undo` y restauración en otra carpeta con `--restore-to`.
-- Historial con filtros por fecha, nombre, extensión y tamaño.
-- Exportación e importación del historial en CSV o JSON.
-- Patrones glob, `--exclude`, límite de papelera con purga LRU y estadísticas con `del stats`.
-- Borrado permanente con pasada de ceros, pasadas aleatorias, `--verify` y bloqueo de puntos de montaje.
-- Modo simulación (`--dry-run`), salida detallada o silenciosa (`--verbose` / `--quiet`) y confirmaciones `--yes` / `--no`.
-- Interfaz en español por defecto; inglés básico con `DEL_LANG=en`.
+El borrado permanente hace una pasada de ceros, dos pasadas aleatorias y una verificación opcional con `--verify`. No cruza puntos de montaje. La interfaz está en español por defecto; con `DEL_LANG=en` cambia al inglés básico.
 
 ## Instalación
 
@@ -96,7 +89,7 @@ del -p sensible.log
 del -p --verify sensible.log
 ```
 
-También acepta `--` para nombres que empiezan con `-`:
+Si un nombre empieza con `-`, usá `--` para separar las opciones de los archivos:
 
 ```bash
 del -- -archivo-raro.txt
@@ -114,7 +107,7 @@ DEL_LANG=en del --help
 
 ## Cómo funciona
 
-Al eliminar, el archivo se renombra con un sufijo de timestamp y se mueve a la papelera. El historial guarda ruta original, nombre, ruta en papelera, timestamp y tamaño.
+Al eliminar, el archivo se renombra con un sufijo de timestamp y se mueve a la papelera. El historial guarda la ruta original, el nombre, la ruta en la papelera, el timestamp y el tamaño.
 
 El formato actual del historial empieza con `v2|` y escapa `%`, `|`, saltos de línea y retorno de carro. Las entradas anteriores sin prefijo se siguen leyendo.
 
