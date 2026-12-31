@@ -6,7 +6,7 @@
   <a href="https://github.com/jyhro/Del/releases/latest"><img src="https://img.shields.io/github/v/release/jyhro/Del?label=release" alt="Último release"></a>
   <a href="https://github.com/jyhro/Del/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/jyhro/Del/ci.yml?label=CI" alt="Estado de CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="Licencia MIT"></a>
-  <img src="https://img.shields.io/badge/Rust-2024-orange" alt="Rust edition 2024">
+  <img src="https://img.shields.io/badge/Rust-1.95%20(edition%202024)-orange" alt="Rust 1.95, edition 2024">
 </p>
 
 # del
@@ -20,6 +20,8 @@ Podés restaurar la última eliminación con `del undo`, elegir una entrada por 
 El borrado permanente hace una pasada de ceros, dos pasadas aleatorias y una verificación opcional con `--verify`. No cruza puntos de montaje. La interfaz está en español por defecto; con `DEL_LANG=en` cambia al inglés básico.
 
 ## Instalación
+
+Requiere Rust 1.95 o superior (edition 2024).
 
 Desde el código fuente:
 

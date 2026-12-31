@@ -46,7 +46,7 @@
     <text x="736" y="193" text-anchor="middle" fill="#cbd5e1">MIT</text>
 
     <rect x="784" y="172" width="110" height="32" rx="16" fill="#111827" stroke="#334155"/>
-    <text x="839" y="193" text-anchor="middle" fill="#cbd5e1">Rust 2024</text>
+    <text x="839" y="193" text-anchor="middle" fill="#cbd5e1">Rust 1.95</text>
 
     <rect x="906" y="172" width="118" height="32" rx="16" fill="#111827" stroke="#334155"/>
     <text x="965" y="193" text-anchor="middle" fill="#cbd5e1">CI 3 SO</text>
